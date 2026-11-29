@@ -24,7 +24,6 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -151,6 +150,7 @@ public class DiagnosticResultMapper {
         List<PartResultDetailResponse> partDetailResponses = new ArrayList<>();
         List<AbilityRadarResponse> radarResponses = new ArrayList<>();
         List<PartAbilityBreakdownResponse> weakAbilities = new ArrayList<>();
+        List<PartAbilityBreakdownResponse> exemptedAbilities = new ArrayList<>();
         List<String> passedParts = new ArrayList<>();
         List<Integer> focusParts = new ArrayList<>();
 
@@ -204,7 +204,9 @@ public class DiagnosticResultMapper {
             }
 
             for (PartAbilityBreakdownResponse ab : partAbilities) {
-                if (!EAbilityStatus.STABLE.name().equals(ab.getStatus())) {
+                if (EAbilityStatus.STABLE.name().equals(ab.getStatus())) {
+                    exemptedAbilities.add(ab);
+                } else {
                     weakAbilities.add(ab);
                 }
             }
@@ -243,6 +245,7 @@ public class DiagnosticResultMapper {
                 .partResults(partDetailResponses)
                 .abilitiesRadar(radarResponses)
                 .weakAbilities(weakAbilities)
+                .exemptedAbilities(exemptedAbilities)
                 .passedParts(passedParts)
                 .aiRoadmapSummary(roadmapSummary)
                 .hasViewedReview(hasViewedThisAttempt)
@@ -373,12 +376,17 @@ public class DiagnosticResultMapper {
             Map<Long, UserAbility> userAbilityByAbilityId,
             Map<Long, AbilityEvaluationRule> ruleByAbilityId
     ) {
+        // Nhánh PASS miễn học toàn bộ Part -> mọi Ability con đều STABLE (được miễn học)
+        if (partDirective == EPartDirective.PASS) {
+            return EAbilityStatus.STABLE;
+        }
+        // Nhánh FULL_PART phải học toàn bộ Part -> mọi Ability con đều cần học (không miễn)
+        if (partDirective == EPartDirective.FULL_PART) {
+            return EAbilityStatus.WEAK;
+        }
         UserAbility persisted = userAbilityByAbilityId.get(abilityId);
         if (persisted != null && persisted.getStatus() != null) {
             return persisted.getStatus();
-        }
-        if (partDirective == EPartDirective.PASS) {
-            return EAbilityStatus.STABLE;
         }
         AbilityEvaluationRule rule = ruleByAbilityId.get(abilityId);
         if (rule != null) {
