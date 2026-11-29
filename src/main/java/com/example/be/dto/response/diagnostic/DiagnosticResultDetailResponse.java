@@ -39,6 +39,8 @@ public class DiagnosticResultDetailResponse {
     private List<AbilityRadarResponse> abilitiesRadar;
     /** Danh sách các năng lực (Ability) cần tập trung bồi dưỡng (UC07 bước 5). */
     private List<PartAbilityBreakdownResponse> weakAbilities;
+    /** Danh sách các năng lực (Ability) đạt chuẩn & được miễn học (gồm Part PASS và Ability STABLE). */
+    private List<PartAbilityBreakdownResponse> exemptedAbilities;
     /** Danh sách các phần thi được miễn học theo Tầng 1 (UC07 bước 5). */
     private List<String> passedParts;
     /** Khuyến nghị sư phạm tổng hợp theo AIM. */

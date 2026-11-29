@@ -132,6 +132,9 @@ class DiagnosticResultMapperTest {
         assertThat(detail.getPassedParts()).containsExactly("Part 1: Photographs");
         assertThat(detail.getWeakAbilities()).hasSize(1);
         assertThat(detail.getWeakAbilities().get(0).getAbilityName()).isEqualTo("Ngữ pháp từ loại");
+        assertThat(detail.getExemptedAbilities()).hasSize(1);
+        assertThat(detail.getExemptedAbilities().get(0).getAbilityName()).isEqualTo("Nghe tranh có người");
+        assertThat(detail.getExemptedAbilities().get(0).getPartNo()).isEqualTo(1);
         assertThat(detail.getAiRoadmapSummary().getFocusParts()).containsExactly(5);
 
         DiagnosticResultDetailResponse withoutRoadmap = mapper.toDetailResponse(
@@ -215,6 +218,91 @@ class DiagnosticResultMapperTest {
         String insight = detail.getAiRoadmapSummary().getRadarInsight();
         assertThat(insight).doesNotContain("nhỉnh hơn");
         assertThat(insight).contains("mức khởi đầu (0%)");
+        assertThat(detail.getExemptedAbilities()).isEmpty();
+        assertThat(detail.getWeakAbilities()).hasSize(2);
+    }
+
+    @Test
+    void toDetailResponse_includesStableAbilitiesFromConfirmPartInExemptedAndExcludesFullPart() {
+        Part part2 = new Part();
+        part2.setId(2L);
+        part2.setName("Part 2: Question - Response");
+
+        Part part3 = new Part();
+        part3.setId(3L);
+        part3.setName("Part 3: Short Conversations");
+
+        Ability abStrong = new Ability();
+        abStrong.setId(21L);
+        abStrong.setName("Wh-Questions Reflex");
+
+        Ability abWeak = new Ability();
+        abWeak.setId(22L);
+        abWeak.setName("Indirect Responses");
+
+        Ability abFullPart = new Ability();
+        abFullPart.setId(31L);
+        abFullPart.setName("Specific Details");
+
+        Question q1 = createQuestion(101L, part2, abStrong);
+        Question q2 = createQuestion(102L, part2, abWeak);
+        Question q3 = createQuestion(103L, part3, abFullPart);
+
+        DiagnosticAnswer a1 = new DiagnosticAnswer();
+        a1.setQuestion(q1);
+        a1.setIsCorrect(true);
+
+        DiagnosticAnswer a2 = new DiagnosticAnswer();
+        a2.setQuestion(q2);
+        a2.setIsCorrect(false);
+
+        DiagnosticAnswer a3 = new DiagnosticAnswer();
+        a3.setQuestion(q3);
+        a3.setIsCorrect(true);
+
+        PartDiagnosticResult pr2 = new PartDiagnosticResult();
+        pr2.setPart(part2);
+        pr2.setScore(50.0f);
+        pr2.setDirective(EPartDirective.CONFIRM);
+
+        PartDiagnosticResult pr3 = new PartDiagnosticResult();
+        pr3.setPart(part3);
+        pr3.setScore(30.0f);
+        pr3.setDirective(EPartDirective.FULL_PART);
+
+        UserAbility uaStrong = new UserAbility();
+        uaStrong.setAbility(abStrong);
+        uaStrong.setPart(part2);
+        uaStrong.setStatus(EAbilityStatus.STABLE);
+
+        UserAbility uaWeak = new UserAbility();
+        uaWeak.setAbility(abWeak);
+        uaWeak.setPart(part2);
+        uaWeak.setStatus(EAbilityStatus.WEAK);
+
+        DiagnosticAttempt attempt = new DiagnosticAttempt();
+        attempt.setId(502L);
+        attempt.setCompletedAt(LocalDateTime.now());
+        attempt.setDurationSeconds(600);
+
+        DiagnosticResultDetailResponse detail = mapper.toDetailResponse(
+                attempt,
+                List.of(pr2, pr3),
+                List.of(a1, a2, a3),
+                List.of(q1, q2, q3),
+                List.of(uaStrong, uaWeak),
+                List.of(),
+                null,
+                null
+        );
+
+        assertThat(detail.getPassedParts()).isEmpty();
+        assertThat(detail.getExemptedAbilities())
+                .extracting("abilityName")
+                .containsExactly("Wh-Questions Reflex");
+        assertThat(detail.getWeakAbilities())
+                .extracting("abilityName")
+                .containsExactlyInAnyOrder("Indirect Responses", "Specific Details");
     }
 
     private Question createQuestion(Long id, Part part, Ability ability) {
