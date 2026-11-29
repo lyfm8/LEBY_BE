@@ -1,5 +1,6 @@
 package com.example.be.service.diagnostic.service;
 
+import com.example.be.dto.request.diagnostic.SaveDiagnosticDraftRequest;
 import com.example.be.dto.request.diagnostic.StartDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SubmitDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SyncDiagnosticTimerRequest;
@@ -41,6 +42,14 @@ public interface DiagnosticScoringService {
      * @return {@link DiagnosticRoomResponse} nếu có phiên dang dở, hoặc {@code null} nếu không có
      */
     DiagnosticRoomResponse getActiveSession(Long userId);
+
+    /**
+     * Lưu nháp tức thì các đáp án đã chọn và cờ đánh dấu lên cơ sở dữ liệu khi đang làm bài (UC06 - BR12).
+     *
+     * @param userId  ID học viên đang đăng nhập (chống IDOR)
+     * @param request Danh sách đáp án và cờ cần cập nhật nháp
+     */
+    void saveDraftAnswers(Long userId, SaveDiagnosticDraftRequest request);
 
     /**
      * Đồng bộ số giây làm bài còn lại từ phòng thi lên máy chủ để ngưng đọng đồng hồ khi tạm dừng hoặc mất kết nối (Luồng 4b & 5a).

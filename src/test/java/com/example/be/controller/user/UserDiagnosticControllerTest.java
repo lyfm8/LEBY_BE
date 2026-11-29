@@ -1,6 +1,7 @@
 package com.example.be.controller.user;
 
 import com.example.be.common.ApiResponse;
+import com.example.be.dto.request.diagnostic.SaveDiagnosticDraftRequest;
 import com.example.be.dto.request.diagnostic.StartDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SyncDiagnosticTimerRequest;
 import com.example.be.dto.response.diagnostic.DiagnosticResultDetailResponse;
@@ -17,6 +18,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -131,5 +134,26 @@ class UserDiagnosticControllerTest {
         assertThat(response.getBody().getData().getAttemptId()).isEqualTo(12L);
         assertThat(response.getBody().getData().getCorrectCount()).isEqualTo(32);
         verify(diagnosticScoringService).getReviewData(7L, 12L);
+    }
+
+    @Test
+    void saveDraftAnswers_delegatesToServiceAndReturnsOk() {
+        User user = new User();
+        user.setId(7L);
+
+        SaveDiagnosticDraftRequest request = new SaveDiagnosticDraftRequest();
+        request.setAttemptId(12L);
+        SaveDiagnosticDraftRequest.DraftAnswerItem item = new SaveDiagnosticDraftRequest.DraftAnswerItem();
+        item.setQuestionId(101L);
+        item.setSelectedOption("B");
+        item.setIsFlagged(true);
+        request.setAnswers(List.of(item));
+
+        ResponseEntity<ApiResponse<Void>> response = controller.saveDraftAnswers(user, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().isSuccess()).isTrue();
+        verify(diagnosticScoringService).saveDraftAnswers(7L, request);
     }
 }

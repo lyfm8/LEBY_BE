@@ -1,5 +1,6 @@
 package com.example.be.service.diagnostic.implement;
 
+import com.example.be.dto.request.diagnostic.SaveDiagnosticDraftRequest;
 import com.example.be.dto.request.diagnostic.StartDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SubmitDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SyncDiagnosticTimerRequest;
@@ -33,6 +34,7 @@ import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.diagnostic.DiagnosticReviewMapper;
 import com.example.be.mapper.diagnostic.DiagnosticRoomMapper;
+import com.example.be.mapper.question.ExamQuestionMapper;
 import com.example.be.repository.ability.UserAbilityRepository;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.PartRepository;
@@ -59,6 +61,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -112,6 +115,7 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
     private final DiagnosticRoomMapper diagnosticRoomMapper;
     private final DiagnosticResultMapper diagnosticResultMapper;
     private final DiagnosticReviewMapper diagnosticReviewMapper;
+    private final ExamQuestionMapper examQuestionMapper;
     private final AdaptivePathGeneratorService adaptivePathGeneratorService;
 
     // =========================================================================
@@ -199,21 +203,71 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
     @Transactional(readOnly = true)
     public DiagnosticRoomResponse getExamForAttempt(Long userId, Long attemptId) {
         // Bước 1: Nạp lượt thi và kiểm tra quyền sở hữu (chống IDOR) + trạng thái IN_PROGRESS
-        DiagnosticAttempt attempt = diagnosticAttemptRepo.findByIdWithContext(attemptId)
-                .or(() -> diagnosticAttemptRepo.findById(attemptId))
-                .orElseThrow(() -> new BaseException(ErrorCode.DIAGNOSTIC_ATTEMPT_NOT_FOUND));
-
-        if (!attempt.getUser().getId().equals(userId)) {
-            throw new BaseException(ErrorCode.FORBIDDEN, "Bạn không có quyền truy cập lượt thi này");
-        }
-        if (attempt.getDiagnosticTest() != null && attempt.getDiagnosticTest().getTestType() != ETestType.DIAGNOSTIC) {
-            throw new BaseException(ErrorCode.BAD_REQUEST, "Lượt thi này không thuộc bài thi chẩn đoán");
-        }
-        if (attempt.getStatus() != EAttemptStatus.IN_PROGRESS) {
-            throw new BaseException(ErrorCode.DIAGNOSTIC_ALREADY_SUBMITTED);
-        }
+        DiagnosticAttempt attempt = loadOwnedInProgressAttempt(
+                userId,
+                attemptId,
+                "Bạn không có quyền truy cập lượt thi này"
+        );
 
         return buildDiagnosticRoomResponse(attempt);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public void saveDraftAnswers(Long userId, SaveDiagnosticDraftRequest request) {
+        // Bước 1: Tải lượt thi, kiểm tra quyền sở hữu (chống IDOR), đúng loại đề DIAGNOSTIC và đang ở trạng thái IN_PROGRESS
+        DiagnosticAttempt attempt = loadOwnedInProgressAttempt(
+                userId,
+                request.getAttemptId(),
+                "Bạn không có quyền lưu nháp cho lượt thi này"
+        );
+        if (request.getAnswers() == null || request.getAnswers().isEmpty()) {
+            return;
+        }
+
+        // Bước 2: Lập bảng tra cứu câu hỏi hợp lệ thuộc đề thi hiện tại (bỏ qua questionId ngoài đề)
+        List<DiagnosticTestQuestion> orderedQuestions = loadOrderedTestQuestions(attempt.getDiagnosticTest());
+        Map<Long, Question> questionMap = orderedQuestions.stream()
+                .map(DiagnosticTestQuestion::getQuestion)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(Question::getId, q -> q, (a, b) -> a));
+
+        // Bước 3: Nạp sẵn các bản ghi nháp đã lưu trong DB theo questionId để cập nhật tại chỗ (tránh lỗi trùng uk_diagnostic_answer)
+        Map<Long, DiagnosticAnswer> existingByQuestionId = indexAttemptAnswersByQuestionId(attempt.getId());
+
+        // Bước 4: Gom nhóm cập nhật theo questionId (dùng LinkedHashMap để tránh tạo 2 entity mới nếu client gửi trùng câu trong batch)
+        Map<Long, DiagnosticAnswer> stagedByQuestionId = new LinkedHashMap<>();
+        for (SaveDiagnosticDraftRequest.DraftAnswerItem item : request.getAnswers()) {
+            if (item == null || item.getQuestionId() == null) {
+                continue;
+            }
+            Question question = questionMap.get(item.getQuestionId());
+            if (question == null) {
+                continue;
+            }
+
+            String normalizedOption = examQuestionMapper.normalizeOptionKey(item.getSelectedOption());
+            String correctKey = examQuestionMapper.extractAnswerKey(question.getCorrectAnswer());
+            boolean isCorrect = normalizedOption != null && normalizedOption.equalsIgnoreCase(correctKey);
+
+            DiagnosticAnswer answer = stagedByQuestionId.get(question.getId());
+            if (answer == null) {
+                answer = existingByQuestionId.getOrDefault(question.getId(), new DiagnosticAnswer());
+            }
+            answer.setDiagnosticAttempt(attempt);
+            answer.setQuestion(question);
+            answer.setUserAnswer(buildUserAnswerJson(normalizedOption));
+            answer.setIsCorrect(isCorrect);
+            answer.setIsFlagged(Boolean.TRUE.equals(item.getIsFlagged()));
+            stagedByQuestionId.put(question.getId(), answer);
+        }
+
+        if (!stagedByQuestionId.isEmpty()) {
+            diagnosticAnswerRepo.saveAll(new ArrayList<>(stagedByQuestionId.values()));
+        }
     }
 
     /**
@@ -254,23 +308,14 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
     @Override
     @Transactional
     public long syncRemainingTime(Long userId, SyncDiagnosticTimerRequest request) {
-        // Bước 1: Tải lượt thi kèm thông tin đề thi gốc để xác định thời lượng tối đa hợp lệ
-        DiagnosticAttempt attempt = diagnosticAttemptRepo.findByIdWithContext(request.getAttemptId())
-                .or(() -> diagnosticAttemptRepo.findById(request.getAttemptId()))
-                .orElseThrow(() -> new BaseException(ErrorCode.DIAGNOSTIC_ATTEMPT_NOT_FOUND));
+        // Bước 1: Tải lượt thi, kiểm tra quyền sở hữu (chống IDOR) và bảo đảm lượt thi vẫn đang mở (IN_PROGRESS)
+        DiagnosticAttempt attempt = loadOwnedInProgressAttempt(
+                userId,
+                request.getAttemptId(),
+                "Bạn không có quyền cập nhật thời gian lượt thi này"
+        );
 
-        // Bước 2: Kiểm tra quyền sở hữu (chống IDOR) và bảo đảm lượt thi vẫn đang mở (IN_PROGRESS)
-        if (!attempt.getUser().getId().equals(userId)) {
-            throw new BaseException(ErrorCode.FORBIDDEN, "Bạn không có quyền cập nhật thời gian lượt thi này");
-        }
-        if (attempt.getDiagnosticTest() != null && attempt.getDiagnosticTest().getTestType() != ETestType.DIAGNOSTIC) {
-            throw new BaseException(ErrorCode.BAD_REQUEST, "Lượt thi này không thuộc bài thi chẩn đoán");
-        }
-        if (attempt.getStatus() != EAttemptStatus.IN_PROGRESS) {
-            throw new BaseException(ErrorCode.DIAGNOSTIC_ALREADY_SUBMITTED);
-        }
-
-        // Bước 3: Clamp thời gian còn lại — chỉ cho phép giữ nguyên hoặc giảm dần, ngăn client sửa tăng thời gian
+        // Bước 2: Clamp thời gian còn lại — chỉ cho phép giữ nguyên hoặc giảm dần, ngăn client sửa tăng thời gian
         int totalDurationSeconds = resolveTotalDurationSeconds(attempt.getDiagnosticTest());
         int currentStored = attempt.getRemainingSeconds() != null
                 ? Math.min(attempt.getRemainingSeconds(), totalDurationSeconds)
@@ -278,7 +323,7 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
         int requestedSeconds = Math.max(0, request.getRemainingSeconds());
         int clampedSeconds = Math.min(currentStored, requestedSeconds);
 
-        // Bước 4: Lưu số giây còn lại mới nhất để ngưng đọng đồng hồ nếu học viên tạm dừng hoặc thoát ngang
+        // Bước 3: Lưu số giây còn lại mới nhất để ngưng đọng đồng hồ nếu học viên tạm dừng hoặc thoát ngang
         attempt.setRemainingSeconds(clampedSeconds);
         diagnosticAttemptRepo.save(attempt);
         return clampedSeconds;
@@ -322,11 +367,11 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
             attempt.setTargetProfile(resolvedTargetProfile);
         }
 
-        // Bước 2: Tải trước toàn bộ câu hỏi của đề kèm Part & Ability (1 query JOIN FETCH) rồi chấm đúng/sai từng đáp án
+        // Bước 2: Tải trước toàn bộ câu hỏi của đề kèm Part & Ability (1 query JOIN FETCH) rồi upsert và chấm đúng/sai từng đáp án
         DiagnosticTest test = attempt.getDiagnosticTest();
         Map<Long, Question> questionMap = loadQuestionMapWithAbilities(test);
+        // buildAndSaveAnswers đã tự cập nhật entity nháp có sẵn và đồng bộ các câu mới vào attempt.getAnswers()
         List<DiagnosticAnswer> answers = buildAndSaveAnswers(attempt, request.getAnswers(), questionMap);
-        attempt.getAnswers().addAll(answers);
 
         // Bước 3: Chốt trạng thái bài thi đã nộp và ghi nhận thời lượng làm bài thực tế
         attempt.setStatus(EAttemptStatus.SUBMITTED);
@@ -468,15 +513,7 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
         Map<Long, Question> detailedQuestionMap = loadDetailedQuestionsForRoom(orderedQuestions);
 
         // Bước 3: Tải toàn bộ câu trả lời đã lưu của lượt thi và lập Map theo questionId để tra cứu O(1)
-        Map<Long, DiagnosticAnswer> answerByQuestionId = diagnosticAnswerRepo
-                .findByDiagnosticAttemptIdWithQuestion(attemptId)
-                .stream()
-                .filter(ans -> ans.getQuestion() != null)
-                .collect(Collectors.toMap(
-                        ans -> ans.getQuestion().getId(),
-                        ans -> ans,
-                        (first, second) -> first
-                ));
+        Map<Long, DiagnosticAnswer> answerByQuestionId = indexAttemptAnswersByQuestionId(attemptId);
 
         // Bước 4: Ánh xạ sang DTO xem lại thông qua DiagnosticReviewMapper
         return diagnosticReviewMapper.toReviewResponse(
@@ -529,6 +566,28 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
                 );
     }
 
+    private DiagnosticAttempt loadOwnedInProgressAttempt(
+            Long userId,
+            Long attemptId,
+            String forbiddenMessage
+    ) {
+        DiagnosticAttempt attempt = diagnosticAttemptRepo.findByIdWithContext(attemptId)
+                .or(() -> diagnosticAttemptRepo.findById(attemptId))
+                .orElseThrow(() -> new BaseException(ErrorCode.DIAGNOSTIC_ATTEMPT_NOT_FOUND));
+
+        // SECURITY: Kiểm tra chủ sở hữu lượt thi để ngăn hành vi truy cập/sửa đổi chéo người dùng (IDOR)
+        if (!attempt.getUser().getId().equals(userId)) {
+            throw new BaseException(ErrorCode.FORBIDDEN, forbiddenMessage);
+        }
+        if (attempt.getDiagnosticTest() != null && attempt.getDiagnosticTest().getTestType() != ETestType.DIAGNOSTIC) {
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Lượt thi này không thuộc bài thi chẩn đoán");
+        }
+        if (attempt.getStatus() != EAttemptStatus.IN_PROGRESS) {
+            throw new BaseException(ErrorCode.DIAGNOSTIC_ALREADY_SUBMITTED);
+        }
+        return attempt;
+    }
+
     private DiagnosticAttempt loadCompletedAttemptWithOwnership(
             Long userId,
             Long attemptId,
@@ -570,6 +629,8 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
         List<DiagnosticTestQuestion> orderedQuestions = loadOrderedTestQuestions(test);
 
         Map<Long, Question> detailedQuestionMap = loadDetailedQuestionsForRoom(orderedQuestions);
+        // Nạp bản nháp đáp án và cờ đã lưu trên DB để khôi phục đồng bộ khi resume/tải lại phòng thi
+        Map<Long, DiagnosticAnswer> draftByQuestionId = indexAttemptAnswersByQuestionId(attempt.getId());
 
         long totalDurationSeconds = resolveTotalDurationSeconds(test);
         long remainingSeconds;
@@ -589,6 +650,7 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
                 attempt,
                 orderedQuestions,
                 detailedQuestionMap,
+                draftByQuestionId,
                 remainingSeconds
         );
     }
@@ -704,49 +766,107 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
     }
 
     /**
-     * Chấm đúng/sai từng câu trả lời và tạo danh sách Entity DiagnosticAnswer để lưu DB.
+     * Chấm đúng/sai từng câu trả lời và hợp nhất (upsert) với bản ghi nháp sẵn có trong DB.
      * SECURITY: Khử trùng lặp questionId nhằm ngăn client gửi lặp cùng 1 câu đúng nhiều lần để cộng dồn điểm.
+     * HIBERNATE: Cập nhật trực tiếp trên các entity nháp đang được quản lý và chỉ thêm vào {@code attempt.getAnswers()}
+     * những {@code questionId} chưa tồn tại trong collection để tránh trùng khóa {@code uk_diagnostic_answer}
+     * và tránh xung đột với {@code CascadeType.ALL + orphanRemoval = true}.
      */
     private List<DiagnosticAnswer> buildAndSaveAnswers(
             DiagnosticAttempt attempt,
             List<SubmitDiagnosticRequest.AnswerItem> answerItems,
             Map<Long, Question> questionMap) {
 
-        List<DiagnosticAnswer> result = new ArrayList<>();
-        if (answerItems == null || answerItems.isEmpty()) {
-            return result;
-        }
+        // Bước 1: Tải toàn bộ bản ghi nháp đã lưu từ DB theo questionId và ghi nhận các câu đã có trong collection attempt.getAnswers()
+        Map<Long, DiagnosticAnswer> existingByQuestionId = indexAttemptAnswersByQuestionId(attempt.getId());
+        Set<Long> existingInCollectionQuestionIds = attempt.getAnswers().stream()
+                .filter(a -> a.getQuestion() != null && a.getQuestion().getId() != null)
+                .map(a -> a.getQuestion().getId())
+                .collect(Collectors.toSet());
 
+        List<DiagnosticAnswer> result = new ArrayList<>();
         // Set ghi nhận các câu hỏi đã chấm trong lần nộp này — đảm bảo mỗi câu chỉ được tính tối đa 1 lần
         Set<Long> seenQuestionIds = new HashSet<>();
-        for (SubmitDiagnosticRequest.AnswerItem item : answerItems) {
-            if (item == null || item.getQuestionId() == null) {
-                continue;
-            }
-            if (!seenQuestionIds.add(item.getQuestionId())) {
-                log.warn("Bỏ qua questionId={} bị gửi trùng trong attemptId={}", item.getQuestionId(), attempt.getId());
-                continue;
-            }
 
-            // Kiểm tra câu hỏi có thực sự nằm trong đề thi hiện tại không (chống chèn câu lạ từ bên ngoài đề)
-            Question question = questionMap.get(item.getQuestionId());
+        // Bước 2: Chấm các đáp án client gửi lên khi nộp bài (ưu tiên cập nhật tại chỗ nếu đã có bản ghi nháp trong DB)
+        if (answerItems != null) {
+            for (SubmitDiagnosticRequest.AnswerItem item : answerItems) {
+                if (item == null || item.getQuestionId() == null) {
+                    continue;
+                }
+                if (!seenQuestionIds.add(item.getQuestionId())) {
+                    log.warn("Bỏ qua questionId={} bị gửi trùng trong attemptId={}", item.getQuestionId(), attempt.getId());
+                    continue;
+                }
+
+                // Kiểm tra câu hỏi có thực sự nằm trong đề thi hiện tại không (chống chèn câu lạ từ bên ngoài đề)
+                Question question = questionMap.get(item.getQuestionId());
+                if (question == null) {
+                    log.warn("Bỏ qua questionId={} không thuộc đề thi attemptId={}", item.getQuestionId(), attempt.getId());
+                    continue;
+                }
+
+                boolean isCorrect = isAnswerCorrect(question.getCorrectAnswer(), item.getUserAnswer());
+
+                DiagnosticAnswer answer = existingByQuestionId.getOrDefault(question.getId(), new DiagnosticAnswer());
+                answer.setDiagnosticAttempt(attempt);
+                answer.setQuestion(question);
+                answer.setUserAnswer(item.getUserAnswer());
+                answer.setIsCorrect(isCorrect);
+                answer.setIsFlagged(Boolean.TRUE.equals(item.getIsFlagged()));
+                result.add(answer);
+            }
+        }
+
+        // Bước 3: Bảo toàn các đáp án nháp đã lưu trên DB nhưng client gửi thiếu (vd mất kết nối hoặc payload thu gọn)
+        for (Map.Entry<Long, DiagnosticAnswer> entry : existingByQuestionId.entrySet()) {
+            Long questionId = entry.getKey();
+            if (seenQuestionIds.contains(questionId)) {
+                continue;
+            }
+            Question question = questionMap.get(questionId);
             if (question == null) {
-                log.warn("Bỏ qua questionId={} không thuộc đề thi attemptId={}", item.getQuestionId(), attempt.getId());
                 continue;
             }
+            DiagnosticAnswer draftAnswer = entry.getValue();
+            boolean isCorrect = isAnswerCorrect(question.getCorrectAnswer(), draftAnswer.getUserAnswer());
+            draftAnswer.setDiagnosticAttempt(attempt);
+            draftAnswer.setQuestion(question);
+            draftAnswer.setIsCorrect(isCorrect);
+            draftAnswer.setIsFlagged(Boolean.TRUE.equals(draftAnswer.getIsFlagged()));
+            result.add(draftAnswer);
+        }
 
-            boolean isCorrect = isAnswerCorrect(question.getCorrectAnswer(), item.getUserAnswer());
-
-            DiagnosticAnswer answer = new DiagnosticAnswer();
-            answer.setDiagnosticAttempt(attempt);
-            answer.setQuestion(question);
-            answer.setUserAnswer(item.getUserAnswer());
-            answer.setIsCorrect(isCorrect);
-            answer.setIsFlagged(Boolean.TRUE.equals(item.getIsFlagged()));
-            result.add(answer);
+        // Bước 4: Đồng bộ vào attempt.getAnswers() chỉ cho các questionId chưa tồn tại trong collection
+        // (giúp AdaptivePathGeneratorServiceImpl và unit test đọc đủ đáp án mà không gây lỗi orphanRemoval/duplicate)
+        for (DiagnosticAnswer answer : result) {
+            Long questionId = answer.getQuestion() != null ? answer.getQuestion().getId() : null;
+            if (questionId != null && existingInCollectionQuestionIds.add(questionId)) {
+                attempt.getAnswers().add(answer);
+            }
         }
 
         return result;
+    }
+
+    private Map<Long, DiagnosticAnswer> indexAttemptAnswersByQuestionId(Long attemptId) {
+        if (attemptId == null) {
+            return Collections.emptyMap();
+        }
+        return diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(attemptId).stream()
+                .filter(ans -> ans.getQuestion() != null)
+                .collect(Collectors.toMap(
+                        ans -> ans.getQuestion().getId(),
+                        ans -> ans,
+                        (first, second) -> first
+                ));
+    }
+
+    private String buildUserAnswerJson(String normalizedOption) {
+        if (normalizedOption == null) {
+            return null;
+        }
+        return "{\"selected\":\"" + normalizedOption + "\"}";
     }
 
     /**
@@ -770,7 +890,7 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
     }
 
     private String extractAnswerKey(String jsonOrKey) {
-        return diagnosticReviewMapper.extractAnswerKey(jsonOrKey);
+        return examQuestionMapper.extractAnswerKey(jsonOrKey);
     }
 
     /**
