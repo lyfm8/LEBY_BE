@@ -32,4 +32,6 @@ public class DiagnosticRoomResponse {
     private Integer totalQuestions;
     /** Danh sách câu hỏi đã sắp xếp theo orderNo. */
     private List<DiagnosticQuestionResponse> questions;
+    /** Danh sách đáp án nháp và cờ đánh dấu đã lưu trên máy chủ của phiên hiện tại. */
+    private List<DiagnosticDraftAnswerResponse> draftAnswers;
 }

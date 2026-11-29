@@ -1,6 +1,7 @@
 package com.example.be.controller.user;
 
 import com.example.be.common.ApiResponse;
+import com.example.be.dto.request.diagnostic.SaveDiagnosticDraftRequest;
 import com.example.be.dto.request.diagnostic.StartDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SubmitDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SyncDiagnosticTimerRequest;
@@ -22,6 +23,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,6 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <pre>
  *   POST /api/users/diagnostic/start              — Bắt đầu bài chẩn đoán, tạo DiagnosticAttempt
  *   GET  /api/users/diagnostic/resume             — Khôi phục phiên làm bài đang diễn ra (nếu có)
+ *   PUT  /api/users/diagnostic/answers/draft      — Lưu nháp tức thì đáp án và cờ đánh dấu (BR12)
  *   POST /api/users/diagnostic/timer/sync         — Đồng bộ số giây làm bài còn lại để ngưng đọng khi thoát/tạm dừng
  *   GET  /api/users/diagnostic/exam/{attemptId}   — Tải danh sách câu hỏi phòng thi cho lượt thi
  *   POST /api/users/diagnostic/submit             — Nộp bài, chấm điểm 2 tầng, sinh lộ trình thích ứng
@@ -91,6 +94,27 @@ public class UserDiagnosticController {
                 .success(true)
                 .message(message)
                 .data(response)
+                .build());
+    }
+
+    /**
+     * Lưu nháp tức thì đáp án đã chọn và cờ đánh dấu lên máy chủ để chống mất dữ liệu (UC06 - BR12).
+     *
+     * @param currentUser Học viên đang đăng nhập (chống IDOR)
+     * @param request     Thông tin lượt thi và danh sách câu hỏi cần cập nhật nháp
+     * @return Phản hồi xác nhận lưu nháp thành công
+     */
+    @PutMapping("/answers/draft")
+    @PreAuthorize(Roles.ANY_AUTHENTICATED)
+    public ResponseEntity<ApiResponse<Void>> saveDraftAnswers(
+            @AuthenticationPrincipal User currentUser,
+            @Valid @RequestBody SaveDiagnosticDraftRequest request
+    ) {
+        diagnosticScoringService.saveDraftAnswers(currentUser.getId(), request);
+        return ResponseEntity.ok(ApiResponse.<Void>builder()
+                .success(true)
+                .message("Đã lưu nháp bài kiểm tra chẩn đoán")
+                .data(null)
                 .build());
     }
 

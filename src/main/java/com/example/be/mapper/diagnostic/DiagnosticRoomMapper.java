@@ -1,10 +1,12 @@
 package com.example.be.mapper.diagnostic;
 
+import com.example.be.dto.response.diagnostic.DiagnosticDraftAnswerResponse;
 import com.example.be.dto.response.diagnostic.DiagnosticOptionResponse;
 import com.example.be.dto.response.diagnostic.DiagnosticQuestionResponse;
 import com.example.be.dto.response.diagnostic.DiagnosticRoomResponse;
 import com.example.be.dto.response.diagnostic.StartDiagnosticResponse;
 import com.example.be.entity.content.Part;
+import com.example.be.entity.diagnostic.DiagnosticAnswer;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.DiagnosticTest;
 import com.example.be.entity.question.DiagnosticTestQuestion;
@@ -61,7 +63,8 @@ public class DiagnosticRoomMapper {
     }
 
     /**
-     * Ánh xạ lượt làm bài chẩn đoán và danh sách câu hỏi đã nạp chi tiết sang DTO phòng thi.
+     * Ánh xạ lượt làm bài chẩn đoán và danh sách câu hỏi đã nạp chi tiết sang DTO phòng thi (không kèm nháp).
+     * Giữ lại overload 5 tham số để tương thích ngược với các unit test hiện có.
      */
     public DiagnosticRoomResponse toRoomResponse(
             DiagnosticTest test,
@@ -70,16 +73,60 @@ public class DiagnosticRoomMapper {
             Map<Long, Question> detailedQuestionMap,
             long remainingSeconds
     ) {
+        return toRoomResponse(
+                test,
+                attempt,
+                orderedQuestions,
+                detailedQuestionMap,
+                Collections.emptyMap(),
+                remainingSeconds
+        );
+    }
+
+    /**
+     * Ánh xạ lượt làm bài chẩn đoán, danh sách câu hỏi đã nạp chi tiết và đáp án nháp từ DB sang DTO phòng thi.
+     * Tuyệt đối không trả ra đáp án đúng hay giải thích chi tiết trong lúc làm bài.
+     */
+    public DiagnosticRoomResponse toRoomResponse(
+            DiagnosticTest test,
+            DiagnosticAttempt attempt,
+            List<DiagnosticTestQuestion> orderedQuestions,
+            Map<Long, Question> detailedQuestionMap,
+            Map<Long, DiagnosticAnswer> draftByQuestionId,
+            long remainingSeconds
+    ) {
+        // Sắp xếp danh sách câu hỏi theo orderNo tăng dần để bảo đảm thứ tự hiển thị chuẩn đề thi
         List<DiagnosticTestQuestion> safeOrdered = orderedQuestions != null
                 ? orderedQuestions.stream().sorted(Comparator.comparing(DiagnosticTestQuestion::getOrderNo)).toList()
                 : Collections.emptyList();
 
         List<DiagnosticQuestionResponse> questionResponses = new ArrayList<>(safeOrdered.size());
+        List<DiagnosticDraftAnswerResponse> draftAnswers = new ArrayList<>();
+
         for (DiagnosticTestQuestion tq : safeOrdered) {
+            if (tq.getQuestion() == null) {
+                continue;
+            }
+            Long questionId = tq.getQuestion().getId();
             Question detailed = detailedQuestionMap != null
-                    ? detailedQuestionMap.getOrDefault(tq.getQuestion().getId(), tq.getQuestion())
+                    ? detailedQuestionMap.getOrDefault(questionId, tq.getQuestion())
                     : tq.getQuestion();
             questionResponses.add(toQuestionResponse(tq, detailed));
+
+            // Chỉ đẩy bản ghi vào draftAnswers khi học viên đã chọn đáp án hoặc đã gắn cờ đánh dấu
+            DiagnosticAnswer draft = draftByQuestionId != null ? draftByQuestionId.get(questionId) : null;
+            if (draft != null) {
+                String selectedKey = examQuestionMapper.extractAnswerKey(draft.getUserAnswer());
+                boolean isFlagged = Boolean.TRUE.equals(draft.getIsFlagged());
+                if (selectedKey != null || isFlagged) {
+                    draftAnswers.add(DiagnosticDraftAnswerResponse.builder()
+                            .questionId(questionId)
+                            .orderNo(tq.getOrderNo())
+                            .selectedOption(selectedKey)
+                            .isFlagged(isFlagged)
+                            .build());
+                }
+            }
         }
 
         Long targetProfileId = attempt.getTargetProfile() != null
@@ -99,6 +146,7 @@ public class DiagnosticRoomMapper {
                 .remainingSeconds(Math.max(0L, remainingSeconds))
                 .totalQuestions(questionResponses.size())
                 .questions(questionResponses)
+                .draftAnswers(draftAnswers)
                 .build();
     }
 

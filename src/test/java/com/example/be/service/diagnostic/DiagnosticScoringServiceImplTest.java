@@ -1,5 +1,6 @@
 package com.example.be.service.diagnostic;
 
+import com.example.be.dto.request.diagnostic.SaveDiagnosticDraftRequest;
 import com.example.be.dto.request.diagnostic.StartDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SubmitDiagnosticRequest;
 import com.example.be.dto.request.diagnostic.SyncDiagnosticTimerRequest;
@@ -33,6 +34,7 @@ import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.diagnostic.DiagnosticReviewMapper;
 import com.example.be.mapper.diagnostic.DiagnosticRoomMapper;
+import com.example.be.mapper.question.ExamQuestionMapper;
 import com.example.be.repository.ability.UserAbilityRepository;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.PartRepository;
@@ -99,10 +101,11 @@ class DiagnosticScoringServiceImplTest {
     @Mock private AdaptivePathGeneratorService adaptivePathGeneratorService;
 
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
-    @Spy private DiagnosticRoomMapper diagnosticRoomMapper = new DiagnosticRoomMapper(new ObjectMapper());
+    @Spy private ExamQuestionMapper examQuestionMapper = new ExamQuestionMapper(objectMapper);
+    @Spy private DiagnosticRoomMapper diagnosticRoomMapper = new DiagnosticRoomMapper(examQuestionMapper);
     @Spy private DiagnosticResultMapper diagnosticResultMapper = new DiagnosticResultMapper();
     @Spy private DiagnosticReviewMapper diagnosticReviewMapper =
-            new DiagnosticReviewMapper(diagnosticRoomMapper, new ObjectMapper());
+            new DiagnosticReviewMapper(diagnosticRoomMapper, examQuestionMapper);
 
     @InjectMocks
     private DiagnosticScoringServiceImpl service;
@@ -112,6 +115,9 @@ class DiagnosticScoringServiceImplTest {
 
     @Captor
     private ArgumentCaptor<DiagnosticAttempt> attemptCaptor;
+
+    @Captor
+    private ArgumentCaptor<List<DiagnosticAnswer>> draftAnswersCaptor;
 
     private User student;
     private TargetProfile target650;
@@ -379,6 +385,201 @@ class DiagnosticScoringServiceImplTest {
     }
 
     @Test
+    void getExamForAttempt_includesSavedDraftAnswers() {
+        question.setQuestionData("{\"text\":\"Sample\",\"options\":[{\"key\":\"A\",\"text\":\"Opt\"}]}");
+        DiagnosticTestQuestion link = new DiagnosticTestQuestion();
+        link.setOrderNo(1);
+        link.setQuestion(question);
+
+        DiagnosticAnswer savedDraft = new DiagnosticAnswer();
+        savedDraft.setId(55L);
+        savedDraft.setDiagnosticAttempt(attempt);
+        savedDraft.setQuestion(question);
+        savedDraft.setUserAnswer("{\"selected\":\"A\"}");
+        savedDraft.setIsFlagged(true);
+
+        when(diagnosticAttemptRepo.findByIdWithContext(200L)).thenReturn(Optional.of(attempt));
+        when(diagnosticTestQuestionRepo.findAllByDiagnosticTestIdOrderByOrderNoAsc(100L)).thenReturn(List.of(link));
+        when(questionRepo.findAllWithMediasAndParentByIdIn(List.of(1L))).thenReturn(List.of(question));
+        when(diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(200L)).thenReturn(List.of(savedDraft));
+
+        DiagnosticRoomResponse room = service.getExamForAttempt(1L, 200L);
+
+        assertThat(room.getDraftAnswers()).hasSize(1);
+        assertThat(room.getDraftAnswers().get(0).getQuestionId()).isEqualTo(1L);
+        assertThat(room.getDraftAnswers().get(0).getOrderNo()).isEqualTo(1);
+        assertThat(room.getDraftAnswers().get(0).getSelectedOption()).isEqualTo("A");
+        assertThat(room.getDraftAnswers().get(0).getIsFlagged()).isTrue();
+    }
+
+    @Test
+    void getActiveSession_includesSavedDraftAnswers() {
+        question.setQuestionData("{\"text\":\"Active Q\",\"options\":[{\"key\":\"A\",\"text\":\"Opt\"}]}");
+        DiagnosticTestQuestion link = new DiagnosticTestQuestion();
+        link.setOrderNo(1);
+        link.setQuestion(question);
+
+        DiagnosticAnswer savedDraft = new DiagnosticAnswer();
+        savedDraft.setId(56L);
+        savedDraft.setDiagnosticAttempt(attempt);
+        savedDraft.setQuestion(question);
+        savedDraft.setUserAnswer(null);
+        savedDraft.setIsFlagged(true);
+
+        when(diagnosticAttemptRepo.findTopByUserIdAndDiagnosticTestTestTypeAndStatusOrderByStartedAtDesc(
+                1L, ETestType.DIAGNOSTIC, EAttemptStatus.IN_PROGRESS))
+                .thenReturn(Optional.of(attempt));
+        when(userRepo.findWithTargetProfileById(1L)).thenReturn(Optional.of(student));
+        when(diagnosticTestQuestionRepo.findAllByDiagnosticTestIdOrderByOrderNoAsc(100L)).thenReturn(List.of(link));
+        when(questionRepo.findAllWithMediasAndParentByIdIn(List.of(1L))).thenReturn(List.of(question));
+        when(diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(200L)).thenReturn(List.of(savedDraft));
+
+        DiagnosticRoomResponse room = service.getActiveSession(1L);
+
+        assertThat(room).isNotNull();
+        assertThat(room.getDraftAnswers()).hasSize(1);
+        assertThat(room.getDraftAnswers().get(0).getSelectedOption()).isNull();
+        assertThat(room.getDraftAnswers().get(0).getIsFlagged()).isTrue();
+    }
+
+    // =========================================================================
+    // TEST saveDraftAnswers (BR12)
+    // =========================================================================
+
+    @Test
+    void saveDraftAnswers_createsNewAndUpdatesExistingWithoutDuplicate() {
+        Question q2 = createQuestion(2L, part1, ability1, "{\"key\":\"C\"}");
+        DiagnosticTestQuestion link1 = new DiagnosticTestQuestion();
+        link1.setOrderNo(1);
+        link1.setQuestion(question);
+        DiagnosticTestQuestion link2 = new DiagnosticTestQuestion();
+        link2.setOrderNo(2);
+        link2.setQuestion(q2);
+
+        DiagnosticAnswer existingDraft = new DiagnosticAnswer();
+        existingDraft.setId(88L);
+        existingDraft.setDiagnosticAttempt(attempt);
+        existingDraft.setQuestion(question);
+        existingDraft.setUserAnswer("{\"selected\":\"B\"}");
+        existingDraft.setIsCorrect(false);
+        existingDraft.setIsFlagged(false);
+
+        when(diagnosticAttemptRepo.findByIdWithContext(200L)).thenReturn(Optional.of(attempt));
+        when(diagnosticTestQuestionRepo.findAllByDiagnosticTestIdOrderByOrderNoAsc(100L))
+                .thenReturn(List.of(link1, link2));
+        when(diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(200L))
+                .thenReturn(List.of(existingDraft));
+
+        SaveDiagnosticDraftRequest.DraftAnswerItem item1 = new SaveDiagnosticDraftRequest.DraftAnswerItem();
+        item1.setQuestionId(1L);
+        item1.setSelectedOption("a");
+        item1.setIsFlagged(true);
+
+        SaveDiagnosticDraftRequest.DraftAnswerItem item2 = new SaveDiagnosticDraftRequest.DraftAnswerItem();
+        item2.setQuestionId(2L);
+        item2.setSelectedOption("D");
+        item2.setIsFlagged(false);
+
+        SaveDiagnosticDraftRequest req = new SaveDiagnosticDraftRequest();
+        req.setAttemptId(200L);
+        req.setAnswers(List.of(item1, item2));
+
+        service.saveDraftAnswers(1L, req);
+
+        verify(diagnosticAnswerRepo).saveAll(draftAnswersCaptor.capture());
+        List<DiagnosticAnswer> saved = draftAnswersCaptor.getValue();
+        assertThat(saved).hasSize(2);
+
+        DiagnosticAnswer updatedExisting = saved.stream()
+                .filter(a -> a.getQuestion().getId().equals(1L))
+                .findFirst()
+                .orElseThrow();
+        assertThat(updatedExisting.getId()).isEqualTo(88L);
+        assertThat(updatedExisting.getUserAnswer()).isEqualTo("{\"selected\":\"A\"}");
+        assertThat(updatedExisting.getIsCorrect()).isTrue();
+        assertThat(updatedExisting.getIsFlagged()).isTrue();
+
+        DiagnosticAnswer createdNew = saved.stream()
+                .filter(a -> a.getQuestion().getId().equals(2L))
+                .findFirst()
+                .orElseThrow();
+        assertThat(createdNew.getId()).isNull();
+        assertThat(createdNew.getUserAnswer()).isEqualTo("{\"selected\":\"D\"}");
+        assertThat(createdNew.getIsCorrect()).isFalse();
+        assertThat(createdNew.getIsFlagged()).isFalse();
+    }
+
+    @Test
+    void saveDraftAnswers_clearsSelectedOptionWhilePreservingFlag() {
+        DiagnosticTestQuestion link1 = new DiagnosticTestQuestion();
+        link1.setOrderNo(1);
+        link1.setQuestion(question);
+
+        DiagnosticAnswer existingDraft = new DiagnosticAnswer();
+        existingDraft.setId(89L);
+        existingDraft.setDiagnosticAttempt(attempt);
+        existingDraft.setQuestion(question);
+        existingDraft.setUserAnswer("{\"selected\":\"A\"}");
+        existingDraft.setIsCorrect(true);
+        existingDraft.setIsFlagged(false);
+
+        when(diagnosticAttemptRepo.findByIdWithContext(200L)).thenReturn(Optional.of(attempt));
+        when(diagnosticTestQuestionRepo.findAllByDiagnosticTestIdOrderByOrderNoAsc(100L))
+                .thenReturn(List.of(link1));
+        when(diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(200L))
+                .thenReturn(List.of(existingDraft));
+
+        SaveDiagnosticDraftRequest.DraftAnswerItem item = new SaveDiagnosticDraftRequest.DraftAnswerItem();
+        item.setQuestionId(1L);
+        item.setSelectedOption("");
+        item.setIsFlagged(true);
+
+        SaveDiagnosticDraftRequest req = new SaveDiagnosticDraftRequest();
+        req.setAttemptId(200L);
+        req.setAnswers(List.of(item));
+
+        service.saveDraftAnswers(1L, req);
+
+        verify(diagnosticAnswerRepo).saveAll(draftAnswersCaptor.capture());
+        DiagnosticAnswer saved = draftAnswersCaptor.getValue().get(0);
+        assertThat(saved.getId()).isEqualTo(89L);
+        assertThat(saved.getUserAnswer()).isNull();
+        assertThat(saved.getIsCorrect()).isFalse();
+        assertThat(saved.getIsFlagged()).isTrue();
+    }
+
+    @Test
+    void saveDraftAnswers_wrongUser_throwsForbidden() {
+        when(diagnosticAttemptRepo.findByIdWithContext(200L)).thenReturn(Optional.of(attempt));
+
+        SaveDiagnosticDraftRequest req = new SaveDiagnosticDraftRequest();
+        req.setAttemptId(200L);
+        req.setAnswers(Collections.emptyList());
+
+        assertThatThrownBy(() -> service.saveDraftAnswers(999L, req))
+                .isInstanceOf(BaseException.class)
+                .extracting(e -> ((BaseException) e).getErrorCode())
+                .isEqualTo(ErrorCode.FORBIDDEN);
+        verify(diagnosticAnswerRepo, never()).saveAll(anyList());
+    }
+
+    @Test
+    void saveDraftAnswers_alreadySubmitted_throwsDiagnosticAlreadySubmitted() {
+        attempt.setStatus(EAttemptStatus.SUBMITTED);
+        when(diagnosticAttemptRepo.findByIdWithContext(200L)).thenReturn(Optional.of(attempt));
+
+        SaveDiagnosticDraftRequest req = new SaveDiagnosticDraftRequest();
+        req.setAttemptId(200L);
+        req.setAnswers(Collections.emptyList());
+
+        assertThatThrownBy(() -> service.saveDraftAnswers(1L, req))
+                .isInstanceOf(BaseException.class)
+                .extracting(e -> ((BaseException) e).getErrorCode())
+                .isEqualTo(ErrorCode.DIAGNOSTIC_ALREADY_SUBMITTED);
+        verify(diagnosticAnswerRepo, never()).saveAll(anyList());
+    }
+
+    @Test
     void syncRemainingTime_clampsNeverToExceedStoredSecondsAndBlocksWrongUser() {
         attempt.setRemainingSeconds(2000);
         when(diagnosticAttemptRepo.findByIdWithContext(200L)).thenReturn(Optional.of(attempt));
@@ -587,6 +788,63 @@ class DiagnosticScoringServiceImplTest {
         assertThat(resp.getTotalQuestions()).isEqualTo(2);
         assertThat(resp.getPartResults().get(0).getScore()).isEqualTo(50.0f);
         assertThat(resp.getPartResults().get(0).getDirective()).isEqualTo("ABILITY_DIAGNOSTIC");
+    }
+
+    @Test
+    void submitDiagnostic_upsertsExistingDraftWithoutDuplicateAndPreservesMissingDbDrafts() {
+        Question q2 = createQuestion(2L, part1, ability1, "{\"key\":\"B\"}");
+
+        // DB đã lưu nháp trước đó cho cả câu 1 (chọn sai B, có flag) và câu 2 (chọn đúng B)
+        DiagnosticAnswer draftQ1 = new DiagnosticAnswer();
+        draftQ1.setId(701L);
+        draftQ1.setDiagnosticAttempt(attempt);
+        draftQ1.setQuestion(question);
+        draftQ1.setUserAnswer("{\"selected\":\"B\"}");
+        draftQ1.setIsCorrect(false);
+        draftQ1.setIsFlagged(true);
+
+        DiagnosticAnswer draftQ2 = new DiagnosticAnswer();
+        draftQ2.setId(702L);
+        draftQ2.setDiagnosticAttempt(attempt);
+        draftQ2.setQuestion(q2);
+        draftQ2.setUserAnswer("{\"selected\":\"B\"}");
+        draftQ2.setIsCorrect(true);
+        draftQ2.setIsFlagged(false);
+
+        // Giả lập Hibernate đã nạp draftQ1 trong collection attempt.getAnswers(), còn draftQ2 chỉ có trong DB query
+        attempt.getAnswers().add(draftQ1);
+
+        when(diagnosticAttemptRepo.findById(200L)).thenReturn(Optional.of(attempt));
+        when(questionRepo.findAllWithAbilitiesByIdIn(anyList())).thenReturn(List.of(question, q2));
+        when(diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(200L))
+                .thenReturn(List.of(draftQ1, draftQ2));
+
+        TargetPartThreshold threshold = buildThreshold(part1, 80.0f, 60.0f, 35.0f);
+        when(targetPartThresholdRepo.findByTargetProfileId(anyLong())).thenReturn(List.of(threshold));
+        when(userAbilityRepo.findByUserIdWithDetails(1L)).thenReturn(Collections.emptyList());
+        when(partRepo.getReferenceById(1L)).thenReturn(part1);
+        when(diagnosticAttemptRepo.save(any())).thenReturn(attempt);
+
+        // Client submit chỉ gửi câu 1 (đổi từ B -> A, bỏ flag), gửi thiếu câu 2
+        SubmitDiagnosticRequest.AnswerItem submittedQ1 = buildAnswerItem(1L, "{\"selected\":\"A\"}");
+        submittedQ1.setIsFlagged(false);
+        SubmitDiagnosticRequest req = buildSubmitRequestWithItems(List.of(submittedQ1));
+
+        DiagnosticResultResponse resp = service.submitDiagnostic(1L, req);
+
+        // Cả 2 câu đều đúng (câu 1 cập nhật lên A, câu 2 giữ lại nháp DB là B)
+        assertThat(resp.getTotalCorrect()).isEqualTo(2);
+        assertThat(resp.getTotalQuestions()).isEqualTo(2);
+        assertThat(resp.getPartResults().get(0).getScore()).isEqualTo(100.0f);
+        assertThat(resp.getPartResults().get(0).getDirective()).isEqualTo("PASS");
+
+        // Không add trùng câu 1 vào attempt.getAnswers(), đồng thời bổ sung đủ câu 2 cho AdaptivePathGeneratorService
+        assertThat(attempt.getAnswers()).hasSize(2);
+        assertThat(draftQ1.getId()).isEqualTo(701L);
+        assertThat(draftQ1.getUserAnswer()).isEqualTo("{\"selected\":\"A\"}");
+        assertThat(draftQ1.getIsCorrect()).isTrue();
+        assertThat(draftQ1.getIsFlagged()).isFalse();
+        assertThat(attempt.getAnswers()).containsExactlyInAnyOrder(draftQ1, draftQ2);
     }
 
     // =========================================================================
