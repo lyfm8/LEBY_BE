@@ -17,6 +17,7 @@ import com.example.be.enums.diagnostic.EExamTag;
 import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.mapper.question.ExamQuestionMapper;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -45,7 +46,7 @@ class MockExamReportMapperTest {
 
     @BeforeEach
     void setUp() {
-        mapper = new MockExamReportMapper(new ExamQuestionMapper(new ObjectMapper()));
+        mapper = new MockExamReportMapper(new ExamQuestionMapper(new ObjectMapper()), new ToeicScoreCalculator());
 
         conversionMap = new HashMap<>();
         ToeicScoreConversion conv0 = new ToeicScoreConversion();

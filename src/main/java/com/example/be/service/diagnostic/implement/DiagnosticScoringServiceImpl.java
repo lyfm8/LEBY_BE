@@ -22,6 +22,7 @@ import com.example.be.entity.question.Question;
 import com.example.be.entity.question.QuestionAbility;
 import com.example.be.entity.setting.AbilityEvaluationRule;
 import com.example.be.entity.setting.TargetPartThreshold;
+import com.example.be.entity.setting.ToeicScoreConversion;
 import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
 import com.example.be.enums.ability.EAbilityStatus;
@@ -31,7 +32,6 @@ import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
-import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.diagnostic.DiagnosticReviewMapper;
 import com.example.be.mapper.diagnostic.DiagnosticRoomMapper;
 import com.example.be.mapper.question.ExamQuestionMapper;
@@ -46,10 +46,13 @@ import com.example.be.repository.question.DiagnosticTestQuestionRepository;
 import com.example.be.repository.question.QuestionRepository;
 import com.example.be.repository.setting.AbilityEvaluationRuleRepository;
 import com.example.be.repository.setting.TargetPartThresholdRepository;
+import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.content.AdaptivePathGeneratorService;
+import com.example.be.service.diagnostic.service.DiagnosticReportAnalysisService;
 import com.example.be.service.diagnostic.service.DiagnosticScoringService;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -107,13 +110,14 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
     private final QuestionRepository questionRepo;
     private final TargetPartThresholdRepository targetPartThresholdRepo;
     private final AbilityEvaluationRuleRepository abilityRuleRepo;
+    private final ToeicScoreConversionRepository toeicScoreConversionRepo;
     private final UserAbilityRepository userAbilityRepo;
     private final UserRepository userRepo;
     private final TargetProfileRepository targetProfileRepo;
     private final PartRepository partRepo;
     private final LearningPathRepository learningPathRepo;
     private final DiagnosticRoomMapper diagnosticRoomMapper;
-    private final DiagnosticResultMapper diagnosticResultMapper;
+    private final DiagnosticReportAnalysisService diagnosticReportAnalysisService;
     private final DiagnosticReviewMapper diagnosticReviewMapper;
     private final ExamQuestionMapper examQuestionMapper;
     private final AdaptivePathGeneratorService adaptivePathGeneratorService;
@@ -454,8 +458,10 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
                         ETestType.DIAGNOSTIC
                 );
 
-        // Bước 3: Chuyển đổi toàn bộ sang DTO báo cáo thông qua DiagnosticResultMapper
-        return diagnosticResultMapper.toDetailResponse(
+        // Bước 3: Nạp bảng quy đổi điểm chuẩn ETS (101 mốc cố định) và phân tích kết xuất DTO báo cáo
+        Map<Integer, ToeicScoreConversion> conversionMap =
+                ToeicScoreCalculator.toConversionMap(toeicScoreConversionRepo.findAll());
+        return diagnosticReportAnalysisService.buildDetailReport(
                 attempt,
                 partResults,
                 answers,
@@ -464,6 +470,7 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
                 abilityRules,
                 targetProfile,
                 learningPath,
+                conversionMap,
                 hasAnyReviewedAttempt
         );
     }

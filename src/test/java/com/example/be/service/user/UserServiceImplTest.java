@@ -24,8 +24,8 @@ import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.enums.user.ERole;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
-import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.user.UserMapper;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.repository.content.LearningPathItemRepository;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonRepository;
@@ -107,7 +107,7 @@ class UserServiceImplTest {
     @BeforeEach
     void setUp() {
         UserMapper userMapper = new UserMapper();
-        DiagnosticResultMapper diagnosticResultMapper = new DiagnosticResultMapper();
+        ToeicScoreCalculator toeicScoreCalculator = new ToeicScoreCalculator();
         UserExcelExporter userExcelExporter = new UserExcelExporter();
 
         userService = new UserServiceImpl(
@@ -122,7 +122,7 @@ class UserServiceImplTest {
                 lessonRepository,
                 moduleTargetThresholdRepository,
                 toeicScoreConversionRepository,
-                diagnosticResultMapper,
+                toeicScoreCalculator,
                 passwordEncoder,
                 mailService,
                 userExcelExporter

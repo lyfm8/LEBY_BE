@@ -50,6 +50,7 @@ import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.exam.util.QuestionBatchLoader;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.service.mockexam.implement.UserMockExamServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -103,7 +104,8 @@ class UserMockExamServiceImplTest {
     @Spy private DiagnosticRoomMapper diagnosticRoomMapper = new DiagnosticRoomMapper(examQuestionMapper);
     @Spy private DiagnosticReviewMapper diagnosticReviewMapper = new DiagnosticReviewMapper(diagnosticRoomMapper, examQuestionMapper);
     @Spy private MockExamRoomMapper mockExamRoomMapper = new MockExamRoomMapper(diagnosticRoomMapper, diagnosticReviewMapper, examQuestionMapper);
-    @Spy private MockExamReportMapper mockExamReportMapper = new MockExamReportMapper(examQuestionMapper);
+    @Spy private MockExamReportMapper mockExamReportMapper =
+            new MockExamReportMapper(examQuestionMapper, new ToeicScoreCalculator());
 
     @InjectMocks
     private UserMockExamServiceImpl service;

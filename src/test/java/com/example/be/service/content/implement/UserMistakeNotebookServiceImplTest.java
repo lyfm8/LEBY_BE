@@ -22,6 +22,7 @@ import com.example.be.repository.content.UserMistakeQueryRepository;
 import com.example.be.repository.question.QuestionAbilityRepository;
 import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.service.exam.util.QuestionBatchLoader;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -64,7 +65,7 @@ class UserMistakeNotebookServiceImplTest {
     @BeforeEach
     void setUp() {
         ExamQuestionMapper examQuestionMapper = new ExamQuestionMapper(new ObjectMapper());
-        MockExamReportMapper mockExamReportMapper = new MockExamReportMapper(examQuestionMapper);
+        MockExamReportMapper mockExamReportMapper = new MockExamReportMapper(examQuestionMapper, new ToeicScoreCalculator());
         UserMistakeNotebookMapper mapper = new UserMistakeNotebookMapper(examQuestionMapper);
         service = new UserMistakeNotebookServiceImpl(
                 userMistakeQueryRepository,

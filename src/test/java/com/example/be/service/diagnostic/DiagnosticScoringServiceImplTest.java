@@ -46,10 +46,14 @@ import com.example.be.repository.question.DiagnosticTestQuestionRepository;
 import com.example.be.repository.question.QuestionRepository;
 import com.example.be.repository.setting.AbilityEvaluationRuleRepository;
 import com.example.be.repository.setting.TargetPartThresholdRepository;
+import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.content.AdaptivePathGeneratorService;
+import com.example.be.service.diagnostic.implement.DiagnosticReportAnalysisServiceImpl;
 import com.example.be.service.diagnostic.implement.DiagnosticScoringServiceImpl;
+import com.example.be.service.diagnostic.service.DiagnosticReportAnalysisService;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -93,6 +97,7 @@ class DiagnosticScoringServiceImplTest {
     @Mock private QuestionRepository questionRepo;
     @Mock private TargetPartThresholdRepository targetPartThresholdRepo;
     @Mock private AbilityEvaluationRuleRepository abilityRuleRepo;
+    @Mock private ToeicScoreConversionRepository toeicScoreConversionRepo;
     @Mock private UserAbilityRepository userAbilityRepo;
     @Mock private UserRepository userRepo;
     @Mock private TargetProfileRepository targetProfileRepo;
@@ -103,7 +108,8 @@ class DiagnosticScoringServiceImplTest {
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
     @Spy private ExamQuestionMapper examQuestionMapper = new ExamQuestionMapper(objectMapper);
     @Spy private DiagnosticRoomMapper diagnosticRoomMapper = new DiagnosticRoomMapper(examQuestionMapper);
-    @Spy private DiagnosticResultMapper diagnosticResultMapper = new DiagnosticResultMapper();
+    @Spy private DiagnosticReportAnalysisService diagnosticReportAnalysisService =
+            new DiagnosticReportAnalysisServiceImpl(new ToeicScoreCalculator(), new DiagnosticResultMapper());
     @Spy private DiagnosticReviewMapper diagnosticReviewMapper =
             new DiagnosticReviewMapper(diagnosticRoomMapper, examQuestionMapper);
 
@@ -866,29 +872,51 @@ class DiagnosticScoringServiceImplTest {
         attempt.setStatus(EAttemptStatus.SUBMITTED);
         attempt.setCompletedAt(LocalDateTime.now());
 
-        DiagnosticTestQuestion link = new DiagnosticTestQuestion();
-        link.setOrderNo(1);
-        link.setQuestion(question);
+        Part part5 = new Part();
+        part5.setId(5L);
+        part5.setName("Part 5: Incomplete Sentences");
 
-        DiagnosticAnswer ans = new DiagnosticAnswer();
-        ans.setQuestion(question);
-        ans.setIsCorrect(true);
+        Question readingQuestion = new Question();
+        readingQuestion.setId(2L);
+        readingQuestion.setPart(part5);
 
-        PartDiagnosticResult pr = new PartDiagnosticResult();
-        pr.setPart(part1);
-        pr.setScore(100.0f);
-        pr.setDirective(EPartDirective.PASS);
+        DiagnosticTestQuestion link1 = new DiagnosticTestQuestion();
+        link1.setOrderNo(1);
+        link1.setQuestion(question);
+
+        DiagnosticTestQuestion link2 = new DiagnosticTestQuestion();
+        link2.setOrderNo(2);
+        link2.setQuestion(readingQuestion);
+
+        DiagnosticAnswer ans1 = new DiagnosticAnswer();
+        ans1.setQuestion(question);
+        ans1.setIsCorrect(true);
+
+        DiagnosticAnswer ans2 = new DiagnosticAnswer();
+        ans2.setQuestion(readingQuestion);
+        ans2.setIsCorrect(true);
+
+        PartDiagnosticResult pr1 = new PartDiagnosticResult();
+        pr1.setPart(part1);
+        pr1.setScore(100.0f);
+        pr1.setDirective(EPartDirective.PASS);
+
+        PartDiagnosticResult pr5 = new PartDiagnosticResult();
+        pr5.setPart(part5);
+        pr5.setScore(100.0f);
+        pr5.setDirective(EPartDirective.PASS);
 
         when(diagnosticAttemptRepo.findTopByUserIdAndDiagnosticTestTestTypeAndStatusOrderByCompletedAtDesc(
                 1L, ETestType.DIAGNOSTIC, EAttemptStatus.SUBMITTED))
                 .thenReturn(Optional.of(attempt));
         when(diagnosticAttemptRepo.findByIdWithContext(200L)).thenReturn(Optional.of(attempt));
-        when(partDiagnosticResultRepo.findByDiagnosticAttemptIdWithPart(200L)).thenReturn(List.of(pr));
-        when(diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(200L)).thenReturn(List.of(ans));
-        when(diagnosticTestQuestionRepo.findAllByDiagnosticTestIdOrderByOrderNoAsc(100L)).thenReturn(List.of(link));
-        when(questionRepo.findAllWithAbilitiesByIdIn(List.of(1L))).thenReturn(List.of(question));
+        when(partDiagnosticResultRepo.findByDiagnosticAttemptIdWithPart(200L)).thenReturn(List.of(pr1, pr5));
+        when(diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(200L)).thenReturn(List.of(ans1, ans2));
+        when(diagnosticTestQuestionRepo.findAllByDiagnosticTestIdOrderByOrderNoAsc(100L)).thenReturn(List.of(link1, link2));
+        when(questionRepo.findAllWithAbilitiesByIdIn(List.of(1L, 2L))).thenReturn(List.of(question, readingQuestion));
         when(userAbilityRepo.findByUserIdWithDetails(1L)).thenReturn(Collections.emptyList());
         when(abilityRuleRepo.findAllWithDetails()).thenReturn(Collections.emptyList());
+        when(toeicScoreConversionRepo.findAll()).thenReturn(Collections.emptyList());
         when(learningPathRepo.findByUserIdOrderByCreatedAtDesc(1L)).thenReturn(Collections.emptyList());
 
         DiagnosticResultDetailResponse detail = service.getLatestResultDetail(1L);

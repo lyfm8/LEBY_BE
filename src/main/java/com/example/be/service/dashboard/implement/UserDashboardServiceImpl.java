@@ -18,6 +18,7 @@ import com.example.be.entity.content.Module;
 import com.example.be.entity.content.ModuleTestAttempt;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.PartDiagnosticResult;
+import com.example.be.entity.setting.ToeicScoreConversion;
 import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
 import com.example.be.enums.content.EDashboardState;
@@ -31,7 +32,7 @@ import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.dashboard.UserDashboardMapper;
-import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.repository.content.LearningPathItemRepository;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonProgressRepository;
@@ -41,6 +42,7 @@ import com.example.be.repository.diagnostic.DiagnosticAnswerRepository;
 import com.example.be.repository.diagnostic.DiagnosticAttemptRepository;
 import com.example.be.repository.diagnostic.PartDiagnosticResultRepository;
 import com.example.be.repository.question.DiagnosticTestQuestionRepository;
+import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.dashboard.service.UserDashboardService;
 import lombok.RequiredArgsConstructor;
@@ -89,8 +91,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     private static final int MAX_RECENT_ACTIVITIES = 6;
     private static final int FULL_PROGRESS_PERCENT = 100;
     private static final int FALLBACK_REQUIRED_COMPLETION_RATE = 80;
-    private static final int TOEIC_MAX_SCORE = 990;
-    private static final int TOEIC_SECTION_MAX_SCORE = 495;
+    private static final int LISTENING_PART_MAX = 4;
     private static final double SECONDS_PER_MINUTE = 60.0;
     private static final String MAINTENANCE_MESSAGE =
             "Mô-đun này đang được cập nhật học liệu. Bạn vui lòng quay lại sau hoặc xem các bài giảng khác.";
@@ -105,7 +106,8 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     private final PartDiagnosticResultRepository partDiagnosticResultRepository;
     private final DiagnosticAnswerRepository diagnosticAnswerRepository;
     private final DiagnosticTestQuestionRepository diagnosticTestQuestionRepository;
-    private final DiagnosticResultMapper diagnosticResultMapper;
+    private final ToeicScoreConversionRepository toeicScoreConversionRepository;
+    private final ToeicScoreCalculator toeicScoreCalculator;
     private final UserDashboardMapper userDashboardMapper;
 
     /**
@@ -425,36 +427,44 @@ public class UserDashboardServiceImpl implements UserDashboardService {
         }
 
         int totalQuestions = listeningTotal + readingTotal;
-        int totalCorrect = listeningCorrect + readingCorrect;
+        Map<Integer, ToeicScoreConversion> conversionMap = (totalQuestions > 0 || !partEvaluations.isEmpty())
+                ? ToeicScoreCalculator.toConversionMap(toeicScoreConversionRepository.findAll())
+                : Collections.emptyMap();
 
-        Integer predictedScore;
         Integer listeningScore;
         Integer readingScore;
+        Integer predictedScore;
         if (totalQuestions > 0) {
-            predictedScore = diagnosticResultMapper.calculateScaledToeicScore(
-                    totalCorrect, totalQuestions, TOEIC_MAX_SCORE
+            listeningScore = toeicScoreCalculator.resolveSectionScore(
+                    listeningCorrect, listeningTotal, true, conversionMap
             );
-            listeningScore = diagnosticResultMapper.calculateScaledToeicScore(
-                    listeningCorrect, listeningTotal, TOEIC_SECTION_MAX_SCORE
+            readingScore = toeicScoreCalculator.resolveSectionScore(
+                    readingCorrect, readingTotal, false, conversionMap
             );
-            readingScore = diagnosticResultMapper.calculateScaledToeicScore(
-                    readingCorrect, readingTotal, TOEIC_SECTION_MAX_SCORE
-            );
+            predictedScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
         } else if (!partEvaluations.isEmpty()) {
-            // Dự phòng khi không có bảng câu trả lời chi tiết: quy đổi trung bình % 7 Part sang thang 990
-            double avgPercent = partEvaluations.stream()
+            // Dự phòng khi không có bảng câu trả lời chi tiết: quy đổi trung bình % Part 1-4 (Nghe) và Part 5-7 (Đọc)
+            double listeningAvgPercent = partEvaluations.stream()
+                    .filter(pe -> pe.getPartNo() <= LISTENING_PART_MAX)
                     .mapToInt(UserDashboardPartEvalDto::getScorePercent)
                     .average()
                     .orElse(0.0);
-            predictedScore = diagnosticResultMapper.calculateScaledToeicScore(
-                    (int) Math.round(avgPercent), FULL_PROGRESS_PERCENT, TOEIC_MAX_SCORE
+            double readingAvgPercent = partEvaluations.stream()
+                    .filter(pe -> pe.getPartNo() > LISTENING_PART_MAX)
+                    .mapToInt(UserDashboardPartEvalDto::getScorePercent)
+                    .average()
+                    .orElse(0.0);
+            listeningScore = toeicScoreCalculator.resolveSectionScore(
+                    (int) Math.round(listeningAvgPercent), FULL_PROGRESS_PERCENT, true, conversionMap
             );
-            listeningScore = null;
-            readingScore = null;
+            readingScore = toeicScoreCalculator.resolveSectionScore(
+                    (int) Math.round(readingAvgPercent), FULL_PROGRESS_PERCENT, false, conversionMap
+            );
+            predictedScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
         } else {
-            predictedScore = 0;
-            listeningScore = 0;
-            readingScore = 0;
+            listeningScore = ToeicScoreCalculator.TOEIC_SECTION_MIN_SCORE;
+            readingScore = ToeicScoreCalculator.TOEIC_SECTION_MIN_SCORE;
+            predictedScore = ToeicScoreCalculator.TOEIC_MIN_SCORE;
         }
 
         return new DiagnosticScoreSnapshot(predictedScore, listeningScore, readingScore, partEvaluations);

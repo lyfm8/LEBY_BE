@@ -21,6 +21,7 @@ import com.example.be.enums.ability.EAbilityStatus;
 import com.example.be.enums.diagnostic.EExamTag;
 import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.mapper.question.ExamQuestionMapper;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -41,10 +42,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class MockExamReportMapper {
 
-    private static final int STANDARD_SECTION_QUESTIONS = 100;
-    private static final int TOEIC_SECTION_MIN_SCORE = 5;
-    private static final int TOEIC_SECTION_MAX_SCORE = 495;
-    private static final int SCORE_ROUND_STEP = 5;
     private static final int MAX_PART_PERCENT = 100;
     private static final int TOTAL_TOEIC_PARTS = 7;
     private static final int LISTENING_PART_MAX = 4;
@@ -53,6 +50,7 @@ public class MockExamReportMapper {
     private static final int MAX_RECOMMENDATIONS = 5;
 
     private final ExamQuestionMapper examQuestionMapper;
+    private final ToeicScoreCalculator toeicScoreCalculator;
 
     /**
      * Xác định lượt thi thử có được phép mở xem đáp án và lời giải chi tiết hay không:
@@ -66,7 +64,8 @@ public class MockExamReportMapper {
     }
 
     /**
-     * Quy đổi số câu trả lời đúng của một kỹ năng (Listening hoặc Reading) sang thang điểm chuẩn ETS 5 - 495.
+     * Quy đổi số câu trả lời đúng của một kỹ năng (Listening hoặc Reading) sang thang điểm chuẩn ETS 5 - 495
+     * thông qua {@link ToeicScoreCalculator}.
      */
     public int resolveSectionToeicScore(
             int correctCount,
@@ -74,26 +73,7 @@ public class MockExamReportMapper {
             boolean isListening,
             Map<Integer, ToeicScoreConversion> conversionMap
     ) {
-        if (totalQuestions <= 0) {
-            return 0;
-        }
-        int lookupKey = (totalQuestions == STANDARD_SECTION_QUESTIONS)
-                ? correctCount
-                : Math.round((correctCount * (float) STANDARD_SECTION_QUESTIONS) / totalQuestions);
-        lookupKey = Math.max(0, Math.min(STANDARD_SECTION_QUESTIONS, lookupKey));
-
-        ToeicScoreConversion conversion = conversionMap != null ? conversionMap.get(lookupKey) : null;
-        if (conversion != null) {
-            return isListening ? conversion.getListeningScore() : conversion.getReadingScore();
-        }
-
-        // Fallback theo tỷ lệ chia hết cho 5 khi bảng quy đổi chưa được nạp trong môi trường test
-        if (correctCount <= 0) {
-            return TOEIC_SECTION_MIN_SCORE;
-        }
-        double raw = ((double) correctCount / totalQuestions) * TOEIC_SECTION_MAX_SCORE;
-        int rounded = (int) (Math.round(raw / SCORE_ROUND_STEP) * SCORE_ROUND_STEP);
-        return Math.max(TOEIC_SECTION_MIN_SCORE, Math.min(TOEIC_SECTION_MAX_SCORE, rounded));
+        return toeicScoreCalculator.resolveSectionScore(correctCount, totalQuestions, isListening, conversionMap);
     }
 
     /**
@@ -108,7 +88,7 @@ public class MockExamReportMapper {
             int totalQuestions,
             Integer targetScore
     ) {
-        int totalToeicScore = listeningScore + readingScore;
+        int totalToeicScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
         EExamTag tag = test != null && test.getExamTag() != null ? test.getExamTag() : EExamTag.PRACTICE;
         Boolean isAimAchieved = (tag == EExamTag.OUTPUT && targetScore != null)
                 ? totalToeicScore >= targetScore
@@ -186,7 +166,7 @@ public class MockExamReportMapper {
         // Bước 3: Quy đổi điểm chuẩn ETS 5 - 495 cho Listening & Reading và tổng 10 - 990
         int listeningScore = resolveSectionToeicScore(listeningCorrect, listeningTotal, true, conversionMap);
         int readingScore = resolveSectionToeicScore(readingCorrect, readingTotal, false, conversionMap);
-        int totalToeicScore = listeningScore + readingScore;
+        int totalToeicScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
 
         int listeningPercent = listeningTotal > 0 ? Math.round((listeningCorrect * 100.0f) / listeningTotal) : 0;
         int readingPercent = readingTotal > 0 ? Math.round((readingCorrect * 100.0f) / readingTotal) : 0;

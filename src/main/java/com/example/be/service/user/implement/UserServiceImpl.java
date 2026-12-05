@@ -24,8 +24,8 @@ import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.enums.user.ERole;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
-import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.user.UserMapper;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.repository.content.LearningPathItemRepository;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonRepository;
@@ -76,9 +76,6 @@ public class UserServiceImpl implements UserService {
     private static final String BR11_SELF_LOCK_MESSAGE =
             "Quy tắc an toàn hệ thống (BR11): Quản trị viên không thể tự khóa tài khoản của chính mình!";
     private static final int GENERATED_PASSWORD_LENGTH = 10;
-    private static final int STANDARD_TOEIC_MAX_SCORE = 990;
-    private static final int STANDARD_TOEIC_SECTION_MAX_SCORE = 495;
-    private static final int STANDARD_TOEIC_SECTION_QUESTIONS = 100;
     private static final int LISTENING_PART_MAX_NO = 4;
     private static final String UPPERCASE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final String LOWERCASE_CHARS = "abcdefghijkmnopqrstuvwxyz";
@@ -98,7 +95,7 @@ public class UserServiceImpl implements UserService {
     private final LessonRepository lessonRepository;
     private final ModuleTargetThresholdRepository moduleTargetThresholdRepository;
     private final ToeicScoreConversionRepository toeicScoreConversionRepository;
-    private final DiagnosticResultMapper diagnosticResultMapper;
+    private final ToeicScoreCalculator toeicScoreCalculator;
     private final PasswordEncoder passwordEncoder;
     private final MailService mailService;
     private final UserExcelExporter userExcelExporter;
@@ -146,13 +143,22 @@ public class UserServiceImpl implements UserService {
                 diagnosticAttemptRepository.findAllByUserIdWithContextOrderByRecent(id);
         AttemptStatsContext statsContext = buildAttemptStatsContext(allDiagnosticAttempts);
 
+        // Nạp bảng quy đổi chuẩn ETS (101 mốc) đúng 1 lần dùng chung cho cả lịch sử Diagnostic và Mock Test
+        boolean hasSubmittedAttempt = allDiagnosticAttempts.stream()
+                .anyMatch(a -> a.getStatus() == EAttemptStatus.SUBMITTED);
+        Map<Integer, ToeicScoreConversion> conversionMap = hasSubmittedAttempt
+                ? ToeicScoreCalculator.toConversionMap(toeicScoreConversionRepository.findAll())
+                : Collections.emptyMap();
+
         List<AdminUserDiagnosticHistoryItem> diagnosticHistory = buildDiagnosticHistory(
                 allDiagnosticAttempts,
-                statsContext
+                statsContext,
+                conversionMap
         );
         List<AdminUserMockTestHistoryItem> mockTestHistory = buildMockTestHistory(
                 allDiagnosticAttempts,
-                statsContext
+                statsContext,
+                conversionMap
         );
 
         // Bước 4: Nạp tiến độ lộ trình học tập hiện tại (ưu tiên ACTIVE, fallback COMPLETED / gần nhất)
@@ -398,7 +404,8 @@ public class UserServiceImpl implements UserService {
 
     private List<AdminUserDiagnosticHistoryItem> buildDiagnosticHistory(
             List<DiagnosticAttempt> allAttempts,
-            AttemptStatsContext statsContext
+            AttemptStatsContext statsContext,
+            Map<Integer, ToeicScoreConversion> conversionMap
     ) {
         List<AdminUserDiagnosticHistoryItem> result = new ArrayList<>();
         for (DiagnosticAttempt attempt : allAttempts) {
@@ -415,13 +422,22 @@ public class UserServiceImpl implements UserService {
 
             Integer totalQuestions = testTotals.total > 0 ? testTotals.total : null;
             Integer correctAnswers = attempt.getStatus() == EAttemptStatus.SUBMITTED ? correctCounts.total : null;
-            Integer predictedScore = (attempt.getStatus() == EAttemptStatus.SUBMITTED && totalQuestions != null)
-                    ? diagnosticResultMapper.calculateScaledToeicScore(
-                    correctCounts.total,
-                    totalQuestions,
-                    STANDARD_TOEIC_MAX_SCORE
-            )
-                    : null;
+            Integer predictedScore = null;
+            if (attempt.getStatus() == EAttemptStatus.SUBMITTED && totalQuestions != null) {
+                int listeningScore = toeicScoreCalculator.resolveSectionScore(
+                        correctCounts.listening,
+                        testTotals.listening,
+                        true,
+                        conversionMap
+                );
+                int readingScore = toeicScoreCalculator.resolveSectionScore(
+                        correctCounts.reading,
+                        testTotals.reading,
+                        false,
+                        conversionMap
+                );
+                predictedScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
+            }
 
             result.add(userMapper.toDiagnosticHistoryItem(attempt, correctAnswers, totalQuestions, predictedScore));
         }
@@ -430,7 +446,8 @@ public class UserServiceImpl implements UserService {
 
     private List<AdminUserMockTestHistoryItem> buildMockTestHistory(
             List<DiagnosticAttempt> allAttempts,
-            AttemptStatsContext statsContext
+            AttemptStatsContext statsContext,
+            Map<Integer, ToeicScoreConversion> conversionMap
     ) {
         List<DiagnosticAttempt> submittedMockAttempts = allAttempts.stream()
                 .filter(a -> a.getDiagnosticTest() != null
@@ -442,11 +459,6 @@ public class UserServiceImpl implements UserService {
             return Collections.emptyList();
         }
 
-        // Bảng quy đổi ETS chỉ có 101 bản ghi cố định (0..100), nạp 1 lần để tra cứu O(1)
-        Map<Integer, ToeicScoreConversion> conversionMap = toeicScoreConversionRepository.findAll()
-                .stream()
-                .collect(Collectors.toMap(ToeicScoreConversion::getCorrectCount, c -> c, (a, b) -> a));
-
         List<AdminUserMockTestHistoryItem> result = new ArrayList<>();
         for (DiagnosticAttempt attempt : submittedMockAttempts) {
             Long testId = attempt.getDiagnosticTest().getId();
@@ -456,13 +468,13 @@ public class UserServiceImpl implements UserService {
                     new SectionCounts()
             );
 
-            int listeningScore = resolveToeicSectionScore(
+            int listeningScore = toeicScoreCalculator.resolveSectionScore(
                     correctCounts.listening,
                     testTotals.listening,
                     true,
                     conversionMap
             );
-            int readingScore = resolveToeicSectionScore(
+            int readingScore = toeicScoreCalculator.resolveSectionScore(
                     correctCounts.reading,
                     testTotals.reading,
                     false,
@@ -480,37 +492,10 @@ public class UserServiceImpl implements UserService {
                     .readingCorrect(correctCounts.reading)
                     .readingTotal(testTotals.reading)
                     .readingScore(readingScore)
-                    .totalScore(listeningScore + readingScore)
+                    .totalScore(toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore))
                     .build());
         }
         return result;
-    }
-
-    private int resolveToeicSectionScore(
-            int correctCount,
-            int totalQuestions,
-            boolean isListening,
-            Map<Integer, ToeicScoreConversion> conversionMap
-    ) {
-        if (totalQuestions <= 0) {
-            return 0;
-        }
-        // Quy đổi số câu đúng về thang 100 nếu đề thi không đúng chuẩn 100 câu mỗi phần
-        int lookupKey = (totalQuestions == STANDARD_TOEIC_SECTION_QUESTIONS)
-                ? correctCount
-                : Math.round((correctCount * (float) STANDARD_TOEIC_SECTION_QUESTIONS) / totalQuestions);
-        lookupKey = Math.max(0, Math.min(STANDARD_TOEIC_SECTION_QUESTIONS, lookupKey));
-
-        ToeicScoreConversion conversion = conversionMap.get(lookupKey);
-        if (conversion != null) {
-            return isListening ? conversion.getListeningScore() : conversion.getReadingScore();
-        }
-        // Fallback nếu bảng quy đổi chưa được seed
-        return diagnosticResultMapper.calculateScaledToeicScore(
-                correctCount,
-                totalQuestions,
-                STANDARD_TOEIC_SECTION_MAX_SCORE
-        );
     }
 
     private AdminUserLearningPathResponse buildUserLearningPath(Long userId) {
