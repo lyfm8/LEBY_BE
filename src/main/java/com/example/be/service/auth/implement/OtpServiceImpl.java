@@ -13,10 +13,10 @@ import java.security.SecureRandom;
 import java.util.Locale;
 
 /**
- * Quản lý vòng đời OTP 6 số sử dụng Caffeine In-Memory Cache (BR01).
+ * Quản lý vòng đời OTP 6 số sử dụng Redis Cache (BR01).
  *
  * Cache key: "{purpose}_{email}" — ví dụ: "REGISTER_user@example.com"
- * TTL: 10 phút (cấu hình trong application.properties: spring.cache.caffeine.spec)
+ * TTL: 10 phút (cấu hình trong application.properties: spring.cache.RedisCacheConfig.spec)
  *
  * Bảo mật chống brute-force (UC01-6a):
  * - Mỗi mã OTP chỉ cho phép nhập sai tối đa 5 lần; quá 5 lần hệ thống tự hủy mã OTP hiện tại.
@@ -38,7 +38,7 @@ public class OtpServiceImpl implements OtpService {
     }
 
     /**
-     * Sinh mã OTP 6 số ngẫu nhiên bằng SecureRandom, lưu vào Caffeine Cache (TTL 10 phút)
+     * Sinh mã OTP 6 số ngẫu nhiên bằng SecureRandom, lưu vào Redis Cache (TTL 10 phút)
      * và reset bộ đếm số lần nhập sai của email tương ứng.
      *
      * @param email   Email của user (dùng làm key, kết hợp với purpose).
@@ -85,8 +85,7 @@ public class OtpServiceImpl implements OtpService {
         String storedOtp = (String) wrapper.get();
         if (!inputOtp.equals(storedOtp)) {
             // SECURITY: Đếm số lần nhập sai; nếu chạm ngưỡng 5 lần thì hủy mã OTP hiện tại chống brute-force
-            Cache.ValueWrapper attemptWrapper = cache.get(attemptKey);
-            int failedCount = (attemptWrapper != null && attemptWrapper.get() instanceof Integer count) ? count + 1 : 1;
+            int failedCount = parseAttemptCount(cache.get(attemptKey)) + 1;
 
             if (failedCount >= MAX_VERIFY_ATTEMPTS) {
                 cache.evict(key);
@@ -97,7 +96,7 @@ public class OtpServiceImpl implements OtpService {
                 );
             }
 
-            cache.put(attemptKey, failedCount);
+            cache.put(attemptKey, String.valueOf(failedCount));
             int remaining = MAX_VERIFY_ATTEMPTS - failedCount;
             throw new BaseException(
                     ErrorCode.OTP_INVALID,
@@ -119,8 +118,27 @@ public class OtpServiceImpl implements OtpService {
     private Cache getCache() {
         Cache cache = cacheManager.getCache(CACHE_NAME);
         if (cache == null) {
-            throw new IllegalStateException("Cache '" + CACHE_NAME + "' not found. Check Caffeine configuration.");
+            throw new IllegalStateException("Cache '" + CACHE_NAME + "' not found. Check RedisCacheConfig.");
         }
         return cache;
     }
+
+    private int parseAttemptCount(Cache.ValueWrapper attemptWrapper) {
+    if (attemptWrapper == null || attemptWrapper.get() == null) {
+        return 0;
+    }
+    Object value = attemptWrapper.get();
+    if (value instanceof Number number) {
+        return number.intValue();
+    }
+    if (value instanceof String str) {
+        try {
+            return Integer.parseInt(str);
+        } catch (NumberFormatException ex) {
+            log.warn("[OTP] Invalid attempt counter value in cache: {}", str);
+            return 0;
+        }
+    }
+    return 0;
+}
 }
