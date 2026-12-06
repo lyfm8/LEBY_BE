@@ -28,6 +28,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -52,6 +53,8 @@ public class ProfileServiceImpl implements ProfileService {
     private static final float DEFAULT_DEVELOPING_THRESHOLD = 50.0f;
     private static final float DEFAULT_STABLE_THRESHOLD = 75.0f;
     private static final int DEFAULT_MIN_EVIDENCE_COUNT = 2;
+    // Giới hạn cứng 72 byte của thuật toán băm BCrypt trong Spring Security
+    private static final int MAX_PASSWORD_BYTES = 72;
 
     private final UserRepository userRepository;
     private final UserAbilityRepository userAbilityRepository;
@@ -134,28 +137,37 @@ public class ProfileServiceImpl implements ProfileService {
     @Override
     @Transactional
     public void changePassword(Long userId, ChangePasswordRequest request) {
-        // Bước 1: Kiểm tra sự tồn tại của người dùng
+        // Bước 1: Kiểm tra giới hạn 72 byte UTF-8 trước khi gọi BCrypt để tránh lỗi IllegalArgumentException (HTTP 500)
+        if (request.getNewPassword().getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Mật khẩu mới không được vượt quá 72 ký tự (72 byte)");
+        }
+        if (request.getOldPassword().getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Mật khẩu hiện tại không đúng. Vui lòng kiểm tra lại");
+        }
+
+        // Bước 2: Kiểm tra sự tồn tại của người dùng
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BaseException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy người dùng với ID: " + userId));
 
-        // Bước 2: Xác minh mật khẩu hiện tại
+        // Bước 3: Xác minh mật khẩu hiện tại
         if (!passwordEncoder.matches(request.getOldPassword(), user.getPassword())) {
             throw new BaseException(ErrorCode.BAD_REQUEST, "Mật khẩu hiện tại không đúng. Vui lòng kiểm tra lại");
         }
 
-        // Bước 3: Kiểm tra mật khẩu mới và xác nhận mật khẩu có trùng khớp không
+        // Bước 4: Kiểm tra mật khẩu mới và xác nhận mật khẩu có trùng khớp không
         if (!request.getNewPassword().equals(request.getConfirmPassword())) {
             throw new BaseException(ErrorCode.BAD_REQUEST, "Mật khẩu xác nhận không khớp với mật khẩu mới");
         }
 
-        // Bước 4: Kiểm tra mật khẩu mới không được trùng với mật khẩu cũ
+        // Bước 5: Kiểm tra mật khẩu mới không được trùng với mật khẩu cũ
         if (passwordEncoder.matches(request.getNewPassword(), user.getPassword())) {
             throw new BaseException(ErrorCode.BAD_REQUEST, "Mật khẩu mới không được trùng với mật khẩu đang sử dụng");
         }
 
-        // Bước 5: Mã hóa mật khẩu mới và tăng tokenVersion để vô hiệu hóa toàn bộ token JWT cũ
+        // Bước 6: Mã hóa mật khẩu mới và tăng tokenVersion để vô hiệu hóa toàn bộ token JWT cũ
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
-        user.setTokenVersion(user.getTokenVersion() + 1);
+        int nextVersion = user.getTokenVersion() == null ? 1 : user.getTokenVersion() + 1;
+        user.setTokenVersion(nextVersion);
 
         userRepository.save(user);
         log.info("[PROFILE] User id={} changed password successfully. Old tokens invalidated", userId);
