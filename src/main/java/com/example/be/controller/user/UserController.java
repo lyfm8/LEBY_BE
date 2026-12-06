@@ -5,10 +5,13 @@ import com.example.be.dto.request.user.ChangePasswordRequest;
 import com.example.be.dto.request.user.UpdateProfileRequest;
 import com.example.be.dto.response.user.ProfileResponse;
 import com.example.be.entity.user.User;
+import com.example.be.security.JwtTokenProvider;
 import com.example.be.security.Roles;
 import com.example.be.service.user.service.ProfileService;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -35,6 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
 
     private final ProfileService profileService;
+    private final JwtTokenProvider jwtTokenProvider;
 
     /**
      * Lấy thông tin hồ sơ cá nhân, mục tiêu AIM và ma trận năng lực của người dùng đang đăng nhập (UC15).
@@ -77,22 +81,27 @@ public class UserController {
     }
 
     /**
-     * Đổi mật khẩu tài khoản và vô hiệu hóa các token cũ (UC16).
+     * Đổi mật khẩu tài khoản, vô hiệu hóa toàn bộ token cũ và xóa sạch Cookie phiên hiện tại (UC16).
      *
      * @param currentUser Thực thể User được tiêm từ Security Context
      * @param request DTO chứa mật khẩu hiện tại và mật khẩu mới
+     * @param response HTTP response để gắn header xóa Access/Refresh Cookie cũ
      * @return ResponseEntity bọc trong ApiResponse thông báo thành công
      */
     @PostMapping("/change-password")
     @PreAuthorize(Roles.ANY_AUTHENTICATED)
     public ResponseEntity<ApiResponse<Void>> changePassword(
             @AuthenticationPrincipal User currentUser,
-            @Valid @RequestBody ChangePasswordRequest request
+            @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletResponse response
     ) {
         profileService.changePassword(currentUser.getId(), request);
+        // Xóa ngay HTTP-Only Cookie cũ để tránh kẹt TOKEN_VERSION_MISMATCH khi người dùng đăng nhập lại
+        response.addHeader(HttpHeaders.SET_COOKIE, jwtTokenProvider.clearAccessTokenCookie().toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, jwtTokenProvider.clearRefreshTokenCookie().toString());
         return ResponseEntity.ok(ApiResponse.<Void>builder()
                 .success(true)
-                .message("Đổi mật khẩu tài khoản thành công")
+                .message("Đổi mật khẩu tài khoản thành công. Vui lòng đăng nhập lại với mật khẩu mới.")
                 .build());
     }
 }
