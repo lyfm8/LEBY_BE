@@ -12,6 +12,10 @@ import com.example.be.mapper.setting.TargetPartThresholdMapper;
 import com.example.be.repository.content.PartRepository;
 import com.example.be.repository.setting.TargetPartThresholdRepository;
 import com.example.be.repository.user.TargetProfileRepository;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -141,5 +146,30 @@ class TargetPartThresholdServiceImplTest {
         assertThat(response.getPassScore()).isEqualTo(80.0f);
         assertThat(response.getConfirmingScore()).isEqualTo(60.0f);
         assertThat(response.getFullPartThreshold()).isEqualTo(35.0f);
+    }
+
+    @Test
+    void requestValidation_withOutOfRangeBoundaryValues_shouldReturnVietnameseRangeMessages() {
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            Validator validator = factory.getValidator();
+
+            CreateTargetPartThresholdRequest invalidRequest = CreateTargetPartThresholdRequest.builder()
+                    .targetProfileId(1L)
+                    .partId(1L)
+                    .passScore(101.0f)
+                    .confirmingScore(-1.0f)
+                    .fullPartThreshold(-0.5f)
+                    .build();
+
+            Set<ConstraintViolation<CreateTargetPartThresholdRequest>> violations = validator.validate(invalidRequest);
+
+            assertThat(violations)
+                    .extracting(ConstraintViolation::getMessage)
+                    .contains(
+                            "Ngưỡng đạt chuẩn phải nằm trong khoảng từ 0% đến 100%",
+                            "Ngưỡng cận chuẩn phải nằm trong khoảng từ 0% đến 100%",
+                            "Ngưỡng mất gốc phải nằm trong khoảng từ 0% đến 100%"
+                    );
+        }
     }
 }
