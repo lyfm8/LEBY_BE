@@ -14,13 +14,13 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class CreateTargetPartThresholdRequest {
 
-    @NotNull(message = "Target Profile ID không được để trống")
+    @NotNull(message = "Mục tiêu điểm số không được để trống")
     private Long targetProfileId;
 
-    @NotNull(message = "Part ID không được để trống")
+    @NotNull(message = "Phần thi không được để trống")
     private Long partId;
 
-    @NotNull(message = "Điểm đạt chuẩn (passScore) không được để trống")
+    @NotNull(message = "Ngưỡng đạt chuẩn không được để trống")
     @Min(value = 0, message = "Điểm đạt chuẩn tối thiểu là 0%")
     @Max(value = 100, message = "Điểm đạt chuẩn tối đa là 100%")
     private Float passScore;

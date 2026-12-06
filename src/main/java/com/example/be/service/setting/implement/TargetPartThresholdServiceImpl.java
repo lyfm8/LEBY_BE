@@ -63,13 +63,13 @@ public class TargetPartThresholdServiceImpl implements TargetPartThresholdServic
         validateThresholdOrder(request.getPassScore(), request.getConfirmingScore(), request.getFullPartThreshold());
 
         if (thresholdRepo.existsByTargetProfileIdAndPartId(request.getTargetProfileId(), request.getPartId())) {
-            throw new BaseException(ErrorCode.BAD_REQUEST, "Đã tồn tại cấu hình ngưỡng cho Target Profile và Part này");
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Đã tồn tại cấu hình ngưỡng cho mục tiêu điểm số và phần thi này");
         }
 
         TargetProfile profile = profileRepo.findById(request.getTargetProfileId())
-                .orElseThrow(() -> new BaseException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy Target Profile với ID: " + request.getTargetProfileId()));
+                .orElseThrow(() -> new BaseException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy mục tiêu điểm số với mã: " + request.getTargetProfileId()));
         Part part = partRepo.findById(request.getPartId())
-                .orElseThrow(() -> new BaseException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy Part với ID: " + request.getPartId()));
+                .orElseThrow(() -> new BaseException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy phần thi với mã: " + request.getPartId()));
 
         TargetPartThreshold entity = thresholdMapper.toEntity(request, profile, part);
         TargetPartThreshold saved = thresholdRepo.save(entity);
@@ -107,13 +107,13 @@ public class TargetPartThresholdServiceImpl implements TargetPartThresholdServic
      */
     private void validateThresholdOrder(Float passScore, Float confirmingScore, Float fullPartThreshold) {
         if (confirmingScore != null && passScore != null && confirmingScore >= passScore) {
-            throw new BaseException(ErrorCode.BAD_REQUEST, "Điểm cận chuẩn (confirmingScore) phải nhỏ hơn điểm đạt chuẩn (passScore)");
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Ngưỡng cận chuẩn phải nhỏ hơn Ngưỡng đạt chuẩn.");
         }
         if (fullPartThreshold != null && confirmingScore != null && fullPartThreshold >= confirmingScore) {
-            throw new BaseException(ErrorCode.BAD_REQUEST, "Điểm mất gốc (fullPartThreshold) phải nhỏ hơn điểm cận chuẩn (confirmingScore)");
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Ngưỡng mất gốc phải nhỏ hơn Ngưỡng cận chuẩn.");
         }
         if (fullPartThreshold != null && passScore != null && fullPartThreshold >= passScore) {
-            throw new BaseException(ErrorCode.BAD_REQUEST, "Điểm mất gốc (fullPartThreshold) phải nhỏ hơn điểm đạt chuẩn (passScore)");
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Ngưỡng mất gốc phải nhỏ hơn Ngưỡng đạt chuẩn.");
         }
     }
 }

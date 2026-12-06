@@ -14,7 +14,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class UpdateTargetPartThresholdRequest {
 
-    @NotNull(message = "Điểm đạt chuẩn (passScore) không được để trống")
+    @NotNull(message = "Ngưỡng đạt chuẩn không được để trống")
     @Min(value = 0, message = "Điểm đạt chuẩn tối thiểu là 0%")
     @Max(value = 100, message = "Điểm đạt chuẩn tối đa là 100%")
     private Float passScore;

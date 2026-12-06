@@ -98,7 +98,12 @@ class TargetPartThresholdServiceImplTest {
 
         assertThatThrownBy(() -> service.updateThreshold(10L, request))
                 .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST));
+                .satisfies(ex -> {
+                    BaseException baseEx = (BaseException) ex;
+                    assertThat(baseEx.getErrorCode()).isEqualTo(ErrorCode.BAD_REQUEST);
+                    assertThat(baseEx.getMessage()).isEqualTo("Ngưỡng cận chuẩn phải nhỏ hơn Ngưỡng đạt chuẩn.");
+                    assertThat(baseEx.getMessage()).doesNotContain("confirmingScore", "passScore", "fullPartThreshold");
+                });
 
         verify(thresholdRepo, never()).save(any());
     }
