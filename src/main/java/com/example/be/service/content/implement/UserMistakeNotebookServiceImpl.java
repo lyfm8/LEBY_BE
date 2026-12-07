@@ -21,6 +21,7 @@ import com.example.be.enums.ability.ESection;
 import com.example.be.enums.content.EMistakeSourceType;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.EExamTag;
+import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
@@ -390,10 +391,11 @@ public class UserMistakeNotebookServiceImpl implements UserMistakeNotebookServic
             }
         }
 
-        // Nguồn 2: Lỗi sai từ bài thi vượt ải mô-đun đã nộp (lấy trực tiếp a.question.id theo schema V6)
+        // Nguồn 2: Lỗi sai từ bài thi vượt ải mô-đun đã đạt (PASS) (lấy trực tiếp a.question.id theo schema V6)
         List<Object[]> moduleTestRows = userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(
                 userId,
-                COMPLETED_ATTEMPT_STATUSES
+                COMPLETED_ATTEMPT_STATUSES,
+                ETestResult.PASS
         );
         if (moduleTestRows != null) {
             for (Object[] row : moduleTestRows) {

@@ -338,6 +338,10 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
                     "Bạn cần hoàn thành và nộp bài thi vượt ải trước khi xem lại đáp án"
             );
         }
+        // Chốt chặn nghiệp vụ: chỉ mở đáp án & giải thích chi tiết khi học viên đã đạt điểm đỗ (PASS)
+        if (attempt.getResult() != ETestResult.PASS) {
+            throw new BaseException(ErrorCode.MODULE_TEST_REVIEW_LOCKED);
+        }
 
         Module module = attempt.getModule();
         LearningPath learningPath = userExamAccessHelper.requireCurrentLearningPath(userId);

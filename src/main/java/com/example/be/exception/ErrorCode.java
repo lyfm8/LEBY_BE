@@ -415,6 +415,15 @@ public enum ErrorCode {
     ),
 
     /**
+     * HTTP 403 - Học viên chưa đạt điểm đỗ bài thi vượt ải nên không được xem đáp án và lời giải chi tiết.
+     */
+    MODULE_TEST_REVIEW_LOCKED(
+            HttpStatus.FORBIDDEN,
+            "MODULE_TEST_REVIEW_LOCKED",
+            "Bạn cần đạt điểm đỗ bài thi vượt ải trước khi xem đáp án và lời giải chi tiết"
+    ),
+
+    /**
      * HTTP 404 - Không tìm thấy bài tập thực hành trong mô-đun.
      */
     PRACTICE_LESSON_NOT_FOUND(

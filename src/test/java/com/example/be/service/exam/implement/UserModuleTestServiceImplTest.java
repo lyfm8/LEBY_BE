@@ -340,6 +340,29 @@ class UserModuleTestServiceImplTest {
         assertThat(report.getHistory()).hasSize(1);
     }
 
+    @Test
+    void getTestReview_shouldThrowReviewLocked_whenAttemptIsNotPassed() {
+        User user = buildUser(7L, 2L, 650);
+        Module module = buildModule(1L, 80, 25, true, EModuleTestSelectionMode.MANUAL);
+        ModuleTestAttempt failedAttempt = new ModuleTestAttempt();
+        failedAttempt.setId(100L);
+        failedAttempt.setUser(user);
+        failedAttempt.setModule(module);
+        failedAttempt.setIsSubmitted(true);
+        failedAttempt.setStatus(EAttemptStatus.SUBMITTED);
+        failedAttempt.setScore(40);
+        failedAttempt.setResult(ETestResult.FAIL);
+        failedAttempt.setSubmittedAt(LocalDateTime.now());
+
+        when(moduleTestAttemptRepository.findByIdWithModuleAndUser(100L))
+                .thenReturn(Optional.of(failedAttempt));
+
+        assertThatThrownBy(() -> service.getTestReview(7L, 1L, 100L))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getErrorCode())
+                        .isEqualTo(ErrorCode.MODULE_TEST_REVIEW_LOCKED));
+    }
+
     private int findSnapshotIndex(List<ModuleTestQuestionSnapshotItem> list, Long questionId) {
         for (int i = 0; i < list.size(); i++) {
             if (list.get(i).getQuestionId().equals(questionId)) {

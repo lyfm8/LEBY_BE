@@ -12,6 +12,7 @@ import com.example.be.entity.question.QuestionAbility;
 import com.example.be.enums.ability.ESection;
 import com.example.be.enums.content.EMistakeSourceType;
 import com.example.be.enums.diagnostic.EExamTag;
+import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
@@ -82,7 +83,7 @@ class UserMistakeNotebookServiceImplTest {
         when(userMistakeQueryRepository.findWrongMockExamAnswersByUserId(
                 eq(USER_ID), eq(ETestType.FULL_MOCK_TEST), anyCollection()))
                 .thenReturn(Collections.emptyList());
-        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection()))
+        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection(), eq(ETestResult.PASS)))
                 .thenReturn(Collections.emptyList());
 
         MistakeNotebookResponse response = service.getMistakeNotebook(USER_ID, null, null, null, null, 0, 10);
@@ -105,7 +106,7 @@ class UserMistakeNotebookServiceImplTest {
                         new Object[]{101L, "{\"selected\":\"B\"}", "ETS Full Test 1", 10L, olderTime, EExamTag.PRACTICE, 650},
                         new Object[]{202L, "{\"selected\":\"C\"}", "ETS Full Test 1", 10L, olderTime, EExamTag.PRACTICE, 650}
                 ));
-        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection()))
+        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection(), eq(ETestResult.PASS)))
                 .thenReturn(List.<Object[]>of(
                         new Object[]{101L, "{\"selected\":\"D\"}", "Từ loại Part 5", 20L, newerTime}
                 ));
@@ -160,7 +161,7 @@ class UserMistakeNotebookServiceImplTest {
                         new Object[]{50L, 5L, ESection.READING, "Part 5", 100L, 30L}
                 ));
         when(toeicScoreConversionRepository.findAll()).thenReturn(Collections.emptyList());
-        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection()))
+        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection(), eq(ETestResult.PASS)))
                 .thenReturn(Collections.emptyList());
 
         MistakeNotebookResponse response = service.getMistakeNotebook(USER_ID, null, null, null, null, 0, 10);
@@ -196,7 +197,7 @@ class UserMistakeNotebookServiceImplTest {
                         new Object[]{60L, 17L, ESection.READING, "Part 7", 100L, 80L}
                 ));
         when(toeicScoreConversionRepository.findAll()).thenReturn(Collections.emptyList());
-        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection()))
+        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection(), eq(ETestResult.PASS)))
                 .thenReturn(Collections.emptyList());
         when(userMistakeQueryRepository.findQuestionMetaByIdIn(anyCollection()))
                 .thenReturn(List.<Object[]>of(new Object[]{401L, 7L, "Part 7", "Câu đọc hiểu"}));
@@ -220,7 +221,7 @@ class UserMistakeNotebookServiceImplTest {
         when(userMistakeQueryRepository.findWrongMockExamAnswersByUserId(
                 eq(USER_ID), eq(ETestType.FULL_MOCK_TEST), anyCollection()))
                 .thenReturn(Collections.emptyList());
-        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection()))
+        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection(), eq(ETestResult.PASS)))
                 .thenReturn(List.<Object[]>of(
                         new Object[]{101L, "{\"selected\":\"B\"}", "Module 1 - Part 5", 10L, time}
                 ));
@@ -250,7 +251,7 @@ class UserMistakeNotebookServiceImplTest {
         when(userMistakeQueryRepository.findWrongMockExamAnswersByUserId(
                 eq(USER_ID), eq(ETestType.FULL_MOCK_TEST), anyCollection()))
                 .thenReturn(Collections.emptyList());
-        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection()))
+        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection(), eq(ETestResult.PASS)))
                 .thenReturn(List.of(
                         new Object[]{101L, "{\"selected\":\"B\"}", "Module 1", 10L, time},
                         new Object[]{102L, "{\"selected\":\"D\"}", "Module 1", 10L, time}
@@ -285,7 +286,7 @@ class UserMistakeNotebookServiceImplTest {
         when(userMistakeQueryRepository.findWrongMockExamAnswersByUserId(
                 eq(USER_ID), eq(ETestType.FULL_MOCK_TEST), anyCollection()))
                 .thenReturn(Collections.emptyList());
-        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection()))
+        when(userMistakeQueryRepository.findWrongModuleTestAnswersByUserId(eq(USER_ID), anyCollection(), eq(ETestResult.PASS)))
                 .thenReturn(Collections.emptyList());
 
         SubmitMistakeRetryRequest request = SubmitMistakeRetryRequest.builder()

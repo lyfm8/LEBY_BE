@@ -2,6 +2,7 @@ package com.example.be.repository.content;
 
 import com.example.be.entity.question.Question;
 import com.example.be.enums.diagnostic.EAttemptStatus;
+import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.diagnostic.ETestType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
@@ -70,12 +71,14 @@ public interface UserMistakeQueryRepository extends Repository<Question, Long> {
     List<Object[]> countOutputAttemptPartStatsByAttemptIds(@Param("attemptIds") Collection<Long> attemptIds);
 
     /**
-     * Lấy danh sách câu trả lời sai từ các lượt thi vượt ải mô-đun đã nộp của học viên.
+     * Lấy danh sách câu trả lời sai từ các lượt thi vượt ải mô-đun ĐÃ ĐẠT (PASS) của học viên.
+     * Chặn đưa câu sai của các lượt thi chưa đạt (FAIL) vào Sổ tay câu sai để tránh lộ đáp án trước khi vượt ải.
      * Sử dụng trực tiếp {@code a.question.id} (schema V6) để bao phủ cả đề MANUAL lẫn RANDOM_BY_ABILITY.
      * Mỗi phần tử trả về gồm: [questionId, userAnswerJson, moduleTitle, attemptId, answeredAt].
      *
      * @param userId            ID học viên đang đăng nhập
      * @param completedStatuses Các trạng thái lượt thi đã nộp (SUBMITTED, TIMED_OUT)
+     * @param passedResult      Trạng thái kết quả đạt chuẩn (ETestResult.PASS)
      * @return Danh sách bản ghi projection sắp xếp mới nhất trước
      */
     @Query("SELECT a.question.id, a.userAnswer, m.title, mta.id, " +
@@ -85,11 +88,13 @@ public interface UserMistakeQueryRepository extends Repository<Question, Long> {
            "JOIN mta.module m " +
            "WHERE mta.user.id = :userId " +
            "AND (mta.isSubmitted = true OR mta.status IN :completedStatuses) " +
+           "AND mta.result = :passedResult " +
            "AND a.isCorrect = false " +
            "ORDER BY COALESCE(mta.submittedAt, a.updatedAt, a.createdAt) DESC")
     List<Object[]> findWrongModuleTestAnswersByUserId(
             @Param("userId") Long userId,
-            @Param("completedStatuses") Collection<EAttemptStatus> completedStatuses
+            @Param("completedStatuses") Collection<EAttemptStatus> completedStatuses,
+            @Param("passedResult") ETestResult passedResult
     );
 
     /**
