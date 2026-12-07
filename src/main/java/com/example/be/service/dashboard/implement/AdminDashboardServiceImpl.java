@@ -13,6 +13,8 @@ import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.user.ERole;
+import com.example.be.exception.BaseException;
+import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.dashboard.AdminDashboardMapper;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.ModuleRepository;
@@ -26,7 +28,9 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -51,18 +55,20 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     /**
      * Tổng hợp toàn bộ số liệu thống kê phân tích số liệu hệ thống cho Admin Dashboard.
      *
-     * @param timeRange Khoảng thời gian lọc ("all", "this_month", "30d", "7d")
+     * @param timeRange Khoảng thời gian lọc ("all", "today", "this_month", "30d", "7d", "custom")
+     * @param startDate Ngày bắt đầu (bắt buộc khi timeRange = "custom")
+     * @param endDate   Ngày kết thúc (bắt buộc khi timeRange = "custom")
      * @return AdminDashboardSummaryResponse DTO chứa dữ liệu tổng quan, tăng trưởng và hoạt động
      */
     @Override
-    public AdminDashboardSummaryResponse getDashboardSummary(String timeRange) {
+    public AdminDashboardSummaryResponse getDashboardSummary(String timeRange, LocalDate startDate, LocalDate endDate) {
         LocalDateTime now = LocalDateTime.now();
 
-        // Bước 1: Xác định mốc thời gian lọc dữ liệu theo tham số query
-        LocalDateTime filterStart = resolveFilterStartTime(timeRange, now);
+        // Bước 1: Xác định khoảng thời gian lọc dữ liệu theo tham số query (kèm kiểm tra startDate <= endDate)
+        DateRange dateRange = resolveDateRange(timeRange, startDate, endDate, now);
 
         // Bước 2: Tổng hợp 4 chỉ số KPI cốt lõi và 2 chỉ số quy mô
-        DashboardStatsDto stats = calculateStats(filterStart, now);
+        DashboardStatsDto stats = calculateStats(dateRange.start(), dateRange.end(), now);
 
         // Bước 3: Thống kê tăng trưởng 6 tháng gần nhất (Học viên mới & Lượt nộp bài thi)
         List<UsersByMonthDto> usersByMonth = calculateUsersByMonth(now);
@@ -73,8 +79,8 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         // Bước 5: Truy vấn Top 5 mô-đun có tỷ lệ thi trượt cao nhất (O(N) Pushdown)
         List<TopDifficultModuleDto> topDifficultModules = findTopDifficultModules();
 
-        // Bước 6: Tập hợp nhật ký các hoạt động mới nhất từ đa nguồn
-        List<RecentActivityDto> recentActivities = getRecentActivities(now);
+        // Bước 6: Tập hợp nhật ký các hoạt động mới nhất từ đa nguồn (lọc theo khoảng thời gian nếu có)
+        List<RecentActivityDto> recentActivities = getRecentActivities(dateRange.start(), dateRange.end(), now);
 
         return AdminDashboardSummaryResponse.builder()
                 .stats(stats)
@@ -86,28 +92,46 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     }
 
     /**
-     * Xác định thời điểm bắt đầu lọc dữ liệu theo tham số.
+     * Xác định khoảng thời gian [start, end] cho bộ lọc dashboard.
      */
-    private LocalDateTime resolveFilterStartTime(String timeRange, LocalDateTime now) {
+    private DateRange resolveDateRange(String timeRange, LocalDate startDate, LocalDate endDate, LocalDateTime now) {
         if (timeRange == null || "all".equalsIgnoreCase(timeRange)) {
-            return null;
+            return new DateRange(null, now);
+        }
+        if ("today".equalsIgnoreCase(timeRange)) {
+            return new DateRange(now.toLocalDate().atStartOfDay(), now);
         }
         if ("7d".equalsIgnoreCase(timeRange)) {
-            return now.minusDays(7);
+            return new DateRange(now.minusDays(7), now);
         }
         if ("30d".equalsIgnoreCase(timeRange)) {
-            return now.minusDays(30);
+            return new DateRange(now.minusDays(30), now);
         }
         if ("this_month".equalsIgnoreCase(timeRange)) {
-            return now.withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0).withNano(0);
+            return new DateRange(now.withDayOfMonth(1).toLocalDate().atStartOfDay(), now);
         }
-        return null;
+        if ("custom".equalsIgnoreCase(timeRange)) {
+            if (startDate == null || endDate == null) {
+                throw new BaseException(
+                        ErrorCode.BAD_REQUEST,
+                        "Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc cho bộ lọc tùy chọn"
+                );
+            }
+            if (startDate.isAfter(endDate)) {
+                throw new BaseException(
+                        ErrorCode.BAD_REQUEST,
+                        "Ngày bắt đầu không được lớn hơn ngày kết thúc"
+                );
+            }
+            return new DateRange(startDate.atStartOfDay(), endDate.atTime(LocalTime.MAX));
+        }
+        return new DateRange(null, now);
     }
 
     /**
      * Tính toán các chỉ số KPI: Tăng trưởng học viên, Học viên Active, Tỷ lệ đỗ, Tỷ lệ hoàn thành lộ trình.
      */
-    private DashboardStatsDto calculateStats(LocalDateTime filterStart, LocalDateTime now) {
+    private DashboardStatsDto calculateStats(LocalDateTime filterStart, LocalDateTime filterEnd, LocalDateTime now) {
         // Tổng học viên toàn hệ thống (All-time Platform Size)
         long totalUsers = userRepository.countByRole(ERole.STUDENT);
 
@@ -133,8 +157,8 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         long totalTestsCompleted;
         long passTestsCount;
         if (filterStart != null) {
-            totalTestsCompleted = moduleTestAttemptRepository.countByIsSubmittedTrueAndSubmittedAtBetween(filterStart, now);
-            passTestsCount = moduleTestAttemptRepository.countByIsSubmittedTrueAndResultAndSubmittedAtBetween(ETestResult.PASS, filterStart, now);
+            totalTestsCompleted = moduleTestAttemptRepository.countByIsSubmittedTrueAndSubmittedAtBetween(filterStart, filterEnd);
+            passTestsCount = moduleTestAttemptRepository.countByIsSubmittedTrueAndResultAndSubmittedAtBetween(ETestResult.PASS, filterStart, filterEnd);
         } else {
             totalTestsCompleted = moduleTestAttemptRepository.countByIsSubmittedTrue();
             passTestsCount = moduleTestAttemptRepository.countByIsSubmittedTrueAndResult(ETestResult.PASS);
@@ -222,7 +246,7 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     /**
      * Tập hợp 10 hoạt động gần nhất từ Module Test Attempt, Diagnostic Attempt và Đăng ký mới.
      */
-    private List<RecentActivityDto> getRecentActivities(LocalDateTime now) {
+    private List<RecentActivityDto> getRecentActivities(LocalDateTime filterStart, LocalDateTime filterEnd, LocalDateTime now) {
         List<RecentActivityDto> combined = new ArrayList<>();
 
         // 1. Lượt thi vượt ải gần nhất
@@ -243,11 +267,25 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
             combined.add(adminDashboardMapper.toActivityDto(user, now));
         }
 
+        // Lọc theo khoảng thời gian đã chọn (nếu không phải all-time)
+        if (filterStart != null) {
+            combined.removeIf(item -> {
+                LocalDateTime ts = item.getTimestamp();
+                return ts == null || ts.isBefore(filterStart) || ts.isAfter(filterEnd);
+            });
+        }
+
         // Sắp xếp giảm dần theo thời gian và lấy tối đa 10 sự kiện
         combined.sort(Comparator.comparing(RecentActivityDto::getTimestamp, Comparator.nullsLast(Comparator.reverseOrder())));
         if (combined.size() > 10) {
             return combined.subList(0, 10);
         }
         return combined;
+    }
+
+    /**
+     * Record nội bộ lưu cặp mốc thời gian [start, end] sau khi chuẩn hóa bộ lọc.
+     */
+    private record DateRange(LocalDateTime start, LocalDateTime end) {
     }
 }

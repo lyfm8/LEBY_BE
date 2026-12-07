@@ -6,6 +6,8 @@ import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.user.ERole;
+import com.example.be.exception.BaseException;
+import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.dashboard.AdminDashboardMapper;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.ModuleRepository;
@@ -21,13 +23,17 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Collections;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -185,5 +191,81 @@ class AdminDashboardServiceTest {
         AdminDashboardSummaryResponse response = adminDashboardService.getDashboardSummary("all");
 
         assertThat(response.getTopDifficultModules()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Bộ lọc custom với startDate <= endDate truy vấn đúng khoảng từ 00:00 startDate đến cuối ngày endDate")
+    void testGetDashboardSummary_CustomValidRange_Success() {
+        LocalDate start = LocalDate.of(2026, 11, 1);
+        LocalDate end = LocalDate.of(2026, 11, 15);
+
+        when(userRepository.countByRole(ERole.STUDENT)).thenReturn(50L);
+        when(userRepository.countByRoleAndCreatedAtBetween(eq(ERole.STUDENT), any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(5L);
+        when(userRepository.countActiveStudentsSince(eq(ERole.STUDENT), any(LocalDateTime.class))).thenReturn(10L);
+        when(userRepository.countActiveStudentsBetween(eq(ERole.STUDENT), any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(8L);
+        when(learningPathRepository.countByStatus(ELearningPathStatus.COMPLETED)).thenReturn(10L);
+        when(learningPathRepository.count()).thenReturn(20L);
+        when(moduleTestAttemptRepository.countByIsSubmittedTrueAndSubmittedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(12L);
+        when(moduleTestAttemptRepository.countByIsSubmittedTrueAndResultAndSubmittedAtBetween(
+                eq(ETestResult.PASS), eq(start.atStartOfDay()), eq(end.atTime(LocalTime.MAX))
+        )).thenReturn(9L);
+        when(moduleRepository.count()).thenReturn(10L);
+        when(userRepository.countUsersByAimTarget(ERole.STUDENT)).thenReturn(Collections.emptyList());
+        when(moduleTestAttemptRepository.findTopDifficultModules(eq(ETestResult.FAIL), any(Pageable.class))).thenReturn(Collections.emptyList());
+        when(moduleTestAttemptRepository.findTopRecentAttempts(any(Pageable.class))).thenReturn(Collections.emptyList());
+        when(diagnosticAttemptRepository.findTopRecentAttempts(eq(EAttemptStatus.SUBMITTED), any(Pageable.class))).thenReturn(Collections.emptyList());
+        when(userRepository.findTop5ByRoleOrderByCreatedAtDesc(ERole.STUDENT)).thenReturn(Collections.emptyList());
+
+        AdminDashboardSummaryResponse response = adminDashboardService.getDashboardSummary("custom", start, end);
+
+        assertThat(response.getStats().getTotalTestsCompleted()).isEqualTo(12L);
+        assertThat(response.getStats().getModuleTestPassRate()).isEqualTo(75.0);
+        verify(moduleTestAttemptRepository).countByIsSubmittedTrueAndSubmittedAtBetween(
+                eq(start.atStartOfDay()), eq(end.atTime(LocalTime.MAX))
+        );
+    }
+
+    @Test
+    @DisplayName("Bộ lọc custom ném BAD_REQUEST khi startDate lớn hơn endDate hoặc thiếu ngày")
+    void testGetDashboardSummary_CustomInvalidRange_ShouldThrowBadRequest() {
+        LocalDate start = LocalDate.of(2026, 11, 20);
+        LocalDate end = LocalDate.of(2026, 11, 10);
+
+        assertThatThrownBy(() -> adminDashboardService.getDashboardSummary("custom", start, end))
+                .isInstanceOf(BaseException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.BAD_REQUEST);
+
+        assertThatThrownBy(() -> adminDashboardService.getDashboardSummary("custom", null, end))
+                .isInstanceOf(BaseException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("Bộ lọc today truy vấn từ 00:00 ngày hôm nay đến thời điểm hiện tại")
+    void testGetDashboardSummary_Today_Success() {
+        when(userRepository.countByRole(ERole.STUDENT)).thenReturn(20L);
+        when(userRepository.countByRoleAndCreatedAtBetween(eq(ERole.STUDENT), any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(2L);
+        when(userRepository.countActiveStudentsSince(eq(ERole.STUDENT), any(LocalDateTime.class))).thenReturn(5L);
+        when(userRepository.countActiveStudentsBetween(eq(ERole.STUDENT), any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(4L);
+        when(learningPathRepository.countByStatus(ELearningPathStatus.COMPLETED)).thenReturn(2L);
+        when(learningPathRepository.count()).thenReturn(10L);
+        when(moduleTestAttemptRepository.countByIsSubmittedTrueAndSubmittedAtBetween(any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(4L);
+        when(moduleTestAttemptRepository.countByIsSubmittedTrueAndResultAndSubmittedAtBetween(eq(ETestResult.PASS), any(LocalDateTime.class), any(LocalDateTime.class))).thenReturn(3L);
+        when(moduleRepository.count()).thenReturn(7L);
+        when(userRepository.countUsersByAimTarget(ERole.STUDENT)).thenReturn(Collections.emptyList());
+        when(moduleTestAttemptRepository.findTopDifficultModules(eq(ETestResult.FAIL), any(Pageable.class))).thenReturn(Collections.emptyList());
+        when(moduleTestAttemptRepository.findTopRecentAttempts(any(Pageable.class))).thenReturn(Collections.emptyList());
+        when(diagnosticAttemptRepository.findTopRecentAttempts(eq(EAttemptStatus.SUBMITTED), any(Pageable.class))).thenReturn(Collections.emptyList());
+        when(userRepository.findTop5ByRoleOrderByCreatedAtDesc(ERole.STUDENT)).thenReturn(Collections.emptyList());
+
+        AdminDashboardSummaryResponse response = adminDashboardService.getDashboardSummary("today", null, null);
+
+        assertThat(response.getStats().getTotalTestsCompleted()).isEqualTo(4L);
+        assertThat(response.getStats().getModuleTestPassRate()).isEqualTo(75.0);
+        verify(moduleTestAttemptRepository).countByIsSubmittedTrueAndSubmittedAtBetween(
+                eq(LocalDate.now().atStartOfDay()), any(LocalDateTime.class)
+        );
     }
 }
