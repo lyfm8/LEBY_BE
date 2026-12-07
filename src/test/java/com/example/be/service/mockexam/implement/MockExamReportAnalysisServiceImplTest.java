@@ -17,12 +17,11 @@ import com.example.be.entity.user.TargetProfile;
 import com.example.be.enums.diagnostic.EExamTag;
 import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.enums.diagnostic.ETestType;
+import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.mockexam.MockExamReportMapper;
-import com.example.be.mapper.question.ExamQuestionMapper;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -50,9 +49,9 @@ class MockExamReportAnalysisServiceImplTest {
     @BeforeEach
     void setUp() {
         analysisService = new MockExamReportAnalysisServiceImpl(
-                new ExamQuestionMapper(new ObjectMapper()),
                 new ToeicScoreCalculator(),
-                new MockExamReportMapper()
+                new MockExamReportMapper(),
+                new DiagnosticResultMapper()
         );
 
         conversionMap = new HashMap<>();

@@ -17,6 +17,7 @@ import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.content.UserMistakeNotebookMapper;
+import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.mockexam.MockExamReportMapper;
 import com.example.be.mapper.question.ExamQuestionMapper;
 import com.example.be.repository.content.UserMistakeQueryRepository;
@@ -70,9 +71,9 @@ class UserMistakeNotebookServiceImplTest {
         ExamQuestionMapper examQuestionMapper = new ExamQuestionMapper(new ObjectMapper());
         ToeicScoreCalculator toeicScoreCalculator = new ToeicScoreCalculator();
         MockExamReportAnalysisService mockExamReportAnalysisService = new MockExamReportAnalysisServiceImpl(
-                examQuestionMapper,
                 toeicScoreCalculator,
-                new MockExamReportMapper()
+                new MockExamReportMapper(),
+                new DiagnosticResultMapper()
         );
         UserMistakeNotebookMapper mapper = new UserMistakeNotebookMapper(examQuestionMapper);
         service = new UserMistakeNotebookServiceImpl(

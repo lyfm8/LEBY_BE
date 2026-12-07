@@ -30,6 +30,7 @@ import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
+import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.diagnostic.DiagnosticReviewMapper;
 import com.example.be.mapper.diagnostic.DiagnosticRoomMapper;
 import com.example.be.mapper.mockexam.MockExamReportMapper;
@@ -108,7 +109,7 @@ class UserMockExamServiceImplTest {
     @Spy private DiagnosticReviewMapper diagnosticReviewMapper = new DiagnosticReviewMapper(diagnosticRoomMapper, examQuestionMapper);
     @Spy private MockExamRoomMapper mockExamRoomMapper = new MockExamRoomMapper(diagnosticRoomMapper, diagnosticReviewMapper, examQuestionMapper);
     @Spy private MockExamReportAnalysisService mockExamReportAnalysisService =
-            new MockExamReportAnalysisServiceImpl(examQuestionMapper, toeicScoreCalculator, new MockExamReportMapper());
+            new MockExamReportAnalysisServiceImpl(toeicScoreCalculator, new MockExamReportMapper(), new DiagnosticResultMapper());
 
     private UserMockExamServiceImpl service;
 

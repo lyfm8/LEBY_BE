@@ -60,8 +60,8 @@ class DiagnosticResultMapperTest {
                 5L, 5, "Part 5: Incomplete Sentences", 0, 1, 0, 100, EPartDirective.FULL_PART, List.of(weakAb)
         );
 
-        AbilityRadarResponse radar1 = mapper.toAbilityRadarResponse(1, 100, EPartDirective.PASS);
-        AbilityRadarResponse radar5 = mapper.toAbilityRadarResponse(5, 0, EPartDirective.FULL_PART);
+        AbilityRadarResponse radar1 = mapper.toAbilityRadarResponse(1, 100, EAbilityStatus.STABLE);
+        AbilityRadarResponse radar5 = mapper.toAbilityRadarResponse(5, 0, EAbilityStatus.WEAK);
 
         DiagnosticAiRoadmapSummaryResponse summary = mapper.toRoadmapSummaryResponse(
                 "Kỹ năng Nghe (100%) đang nhỉnh hơn Đọc (0%).",

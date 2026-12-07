@@ -5,14 +5,12 @@ import com.example.be.dto.response.diagnostic.PartAbilityBreakdownResponse;
 import com.example.be.dto.response.mockexam.MockExamPartComparisonItem;
 import com.example.be.dto.response.mockexam.MockExamReportResponse;
 import com.example.be.dto.response.mockexam.MockExamSubmitResponse;
-import com.example.be.entity.ability.Ability;
 import com.example.be.entity.content.Part;
 import com.example.be.entity.diagnostic.DiagnosticAnswer;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.DiagnosticTest;
 import com.example.be.entity.diagnostic.PartDiagnosticResult;
 import com.example.be.entity.question.Question;
-import com.example.be.entity.question.QuestionAbility;
 import com.example.be.entity.setting.AbilityEvaluationRule;
 import com.example.be.entity.setting.TargetPartThreshold;
 import com.example.be.entity.setting.ToeicScoreConversion;
@@ -20,10 +18,13 @@ import com.example.be.entity.user.TargetProfile;
 import com.example.be.enums.ability.EAbilityStatus;
 import com.example.be.enums.diagnostic.EExamTag;
 import com.example.be.enums.diagnostic.EPartDirective;
+import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.mapper.mockexam.MockExamReportMapper;
-import com.example.be.mapper.question.ExamQuestionMapper;
+import com.example.be.service.diagnostic.util.DiagnosticAnalysisHelper;
+import com.example.be.service.diagnostic.util.DiagnosticAnalysisHelper.AbilityStat;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.service.mockexam.service.MockExamReportAnalysisService;
+import com.example.be.service.part.util.ToeicPartResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -34,7 +35,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * Triển khai nghiệp vụ phân tích báo cáo bài thi thử TOEIC (UC17 & UC18 - BR15).
@@ -47,16 +47,13 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
 
     private static final int MAX_PART_PERCENT = 100;
     private static final int TOTAL_TOEIC_PARTS = 7;
-    private static final int LISTENING_PART_MAX = 4;
-    private static final float DEFAULT_CONFIRM_CUTOFF = 50.0f;
-    private static final float DEFAULT_STABLE_CUTOFF = 75.0f;
     private static final int SKILL_IMBALANCE_GAP_THRESHOLD = 60;
     private static final int MAX_WEAK_ABILITY_RECOMMENDATIONS = 3;
     private static final int MAX_RECOMMENDATIONS = 5;
 
-    private final ExamQuestionMapper examQuestionMapper;
     private final ToeicScoreCalculator toeicScoreCalculator;
     private final MockExamReportMapper mockExamReportMapper;
+    private final DiagnosticResultMapper diagnosticResultMapper;
 
     @Override
     public boolean isReviewUnlocked(EExamTag examTag, int totalToeicScore, Integer targetScore) {
@@ -112,8 +109,8 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
         boolean isOutputExam = examTag == EExamTag.OUTPUT;
 
         // Bước 1: Lập chỉ mục câu trả lời và quy tắc đánh giá theo ID để tra cứu O(1)
-        Map<Long, DiagnosticAnswer> answerByQuestionId = indexAnswersByQuestionId(mockAnswers);
-        Map<Long, AbilityEvaluationRule> ruleByAbilityId = indexRulesByAbilityId(abilityRules);
+        Map<Long, DiagnosticAnswer> answerByQuestionId = DiagnosticAnalysisHelper.indexAnswersByQuestionId(mockAnswers);
+        Map<Long, AbilityEvaluationRule> ruleByAbilityId = DiagnosticAnalysisHelper.indexRulesByAbilityId(abilityRules);
 
         // Bước 2: Gom câu hỏi theo từng Part và thống kê đúng/sai Listening & Reading
         List<Question> safeQuestions = examQuestions != null ? examQuestions : Collections.emptyList();
@@ -127,11 +124,11 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
             if (q == null) {
                 continue;
             }
-            int partNo = examQuestionMapper.resolvePartNumber(q.getPart());
+            int partNo = ToeicPartResolver.resolvePartNumber(q.getPart());
             questionsByPartNo.computeIfAbsent(partNo, k -> new ArrayList<>()).add(q);
 
-            boolean correct = isQuestionCorrect(q, answerByQuestionId);
-            if (partNo <= LISTENING_PART_MAX) {
+            boolean correct = DiagnosticAnalysisHelper.isQuestionCorrect(q, answerByQuestionId);
+            if (ToeicPartResolver.isListeningPart(partNo)) {
                 listeningTotal++;
                 if (correct) {
                     listeningCorrect++;
@@ -185,7 +182,7 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
 
             int partTotal = partQuestions.size();
             int partCorrect = (int) partQuestions.stream()
-                    .filter(q -> isQuestionCorrect(q, answerByQuestionId))
+                    .filter(q -> DiagnosticAnalysisHelper.isQuestionCorrect(q, answerByQuestionId))
                     .count();
             int afterScorePercent = resolvePartScorePercent(afterPr, partCorrect, partTotal);
 
@@ -222,16 +219,16 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
                     }
                 }
 
-                beforeRadar.add(mockExamReportMapper.toAbilityRadarResponse(
+                beforeRadar.add(diagnosticResultMapper.toAbilityRadarResponse(
                         partNo,
                         beforeScorePercent,
                         mapPartPercentToRadarStatus(beforeScorePercent)
                 ));
 
-                afterRadar.add(mockExamReportMapper.toAbilityRadarResponse(
+                afterRadar.add(diagnosticResultMapper.toAbilityRadarResponse(
                         partNo,
                         afterScorePercent,
-                        mapDirectiveToRadarStatus(effectiveDirective)
+                        DiagnosticAnalysisHelper.mapDirectiveToRadarStatus(effectiveDirective)
                 ));
             }
 
@@ -301,32 +298,6 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
     // PRIVATE HELPERS (BUSINESS ANALYSIS)
     // =========================================================================
 
-    private Map<Long, DiagnosticAnswer> indexAnswersByQuestionId(List<DiagnosticAnswer> answers) {
-        if (answers == null || answers.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        return answers.stream()
-                .filter(a -> a.getQuestion() != null)
-                .collect(Collectors.toMap(
-                        a -> a.getQuestion().getId(),
-                        a -> a,
-                        (first, second) -> first
-                ));
-    }
-
-    private Map<Long, AbilityEvaluationRule> indexRulesByAbilityId(List<AbilityEvaluationRule> rules) {
-        if (rules == null || rules.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        return rules.stream()
-                .filter(r -> r.getAbility() != null)
-                .collect(Collectors.toMap(
-                        r -> r.getAbility().getId(),
-                        r -> r,
-                        (first, second) -> first
-                ));
-    }
-
     private Map<Integer, PartDiagnosticResult> indexPartResultsByPartNo(List<PartDiagnosticResult> partResults) {
         if (partResults == null || partResults.isEmpty()) {
             return Collections.emptyMap();
@@ -334,7 +305,7 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
         Map<Integer, PartDiagnosticResult> map = new HashMap<>();
         for (PartDiagnosticResult pr : partResults) {
             if (pr != null && pr.getPart() != null) {
-                int partNo = examQuestionMapper.resolvePartNumber(pr.getPart());
+                int partNo = ToeicPartResolver.resolvePartNumber(pr.getPart());
                 map.putIfAbsent(partNo, pr);
             }
         }
@@ -365,14 +336,6 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
         return Math.max(0, Math.min(MAX_PART_PERCENT, raw));
     }
 
-    private boolean isQuestionCorrect(Question q, Map<Long, DiagnosticAnswer> answerByQuestionId) {
-        if (q == null) {
-            return false;
-        }
-        DiagnosticAnswer ans = answerByQuestionId.get(q.getId());
-        return ans != null && Boolean.TRUE.equals(ans.getIsCorrect());
-    }
-
     private List<PartAbilityBreakdownResponse> buildPartAbilityBreakdowns(
             int partNo,
             String partName,
@@ -381,42 +344,25 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
             EPartDirective partDirective,
             Map<Long, AbilityEvaluationRule> ruleByAbilityId
     ) {
-        Map<Long, AbilityBucket> buckets = new LinkedHashMap<>();
+        List<AbilityStat> stats = DiagnosticAnalysisHelper.aggregateAbilityStats(partQuestions, answerByQuestionId);
+        List<PartAbilityBreakdownResponse> breakdowns = new ArrayList<>(stats.size());
 
-        for (Question q : partQuestions) {
-            if (q.getQuestionAbilities() == null) {
-                continue;
-            }
-            boolean correct = isQuestionCorrect(q, answerByQuestionId);
-            for (QuestionAbility qa : q.getQuestionAbilities()) {
-                Ability ability = qa.getAbility();
-                if (ability == null) {
-                    continue;
-                }
-                AbilityBucket bucket = buckets.computeIfAbsent(
-                        ability.getId(),
-                        k -> new AbilityBucket(ability.getId(), ability.getName())
-                );
-                bucket.total++;
-                if (correct) {
-                    bucket.correct++;
-                }
-            }
-        }
+        for (AbilityStat stat : stats) {
+            EAbilityStatus status = resolveMockAbilityStatus(
+                    stat.abilityId(),
+                    stat.accuracyPercent(),
+                    partDirective,
+                    ruleByAbilityId
+            );
 
-        List<PartAbilityBreakdownResponse> breakdowns = new ArrayList<>();
-        for (AbilityBucket bucket : buckets.values()) {
-            float accuracy = bucket.total > 0 ? (bucket.correct * 100.0f) / bucket.total : 0.0f;
-            EAbilityStatus status = resolveMockAbilityStatus(bucket.abilityId, accuracy, partDirective, ruleByAbilityId);
-
-            breakdowns.add(mockExamReportMapper.toPartAbilityBreakdownResponse(
-                    bucket.abilityId,
-                    bucket.abilityName,
+            breakdowns.add(diagnosticResultMapper.toPartAbilityBreakdownResponse(
+                    stat.abilityId(),
+                    stat.abilityName(),
                     partNo,
                     partName,
-                    bucket.correct,
-                    bucket.total,
-                    Math.round(accuracy),
+                    stat.correctCount(),
+                    stat.totalCount(),
+                    Math.round(stat.accuracyPercent()),
                     status
             ));
         }
@@ -430,35 +376,23 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
             EPartDirective partDirective,
             Map<Long, AbilityEvaluationRule> ruleByAbilityId
     ) {
-        AbilityEvaluationRule rule = ruleByAbilityId.get(abilityId);
         // Nếu Part đã đạt PASS nhưng một Ability con vẫn thấp hơn ngưỡng phát triển -> vẫn cảnh báo WEAK để ôn chặng cuối
         EPartDirective effectiveDirective = (partDirective == EPartDirective.PASS)
                 ? EPartDirective.CONFIRM
                 : partDirective;
 
-        if (rule != null) {
-            return rule.isWeak(accuracy, effectiveDirective) ? EAbilityStatus.WEAK : EAbilityStatus.STABLE;
-        }
-        float cutoff = effectiveDirective == EPartDirective.CONFIRM ? DEFAULT_CONFIRM_CUTOFF : DEFAULT_STABLE_CUTOFF;
-        return accuracy < cutoff ? EAbilityStatus.WEAK : EAbilityStatus.STABLE;
-    }
-
-    private EAbilityStatus mapDirectiveToRadarStatus(EPartDirective directive) {
-        if (directive == null) {
-            return EAbilityStatus.DEVELOPING;
-        }
-        return switch (directive) {
-            case PASS -> EAbilityStatus.STABLE;
-            case CONFIRM -> EAbilityStatus.DEVELOPING;
-            case ABILITY_DIAGNOSTIC, FULL_PART -> EAbilityStatus.WEAK;
-        };
+        return DiagnosticAnalysisHelper.evaluateAbilityStatus(
+                accuracy,
+                effectiveDirective,
+                ruleByAbilityId.get(abilityId)
+        );
     }
 
     private EAbilityStatus mapPartPercentToRadarStatus(int scorePercent) {
-        if (scorePercent >= DEFAULT_STABLE_CUTOFF) {
+        if (scorePercent >= DiagnosticAnalysisHelper.DEFAULT_STABLE_CUTOFF) {
             return EAbilityStatus.STABLE;
         }
-        if (scorePercent >= DEFAULT_CONFIRM_CUTOFF) {
+        if (scorePercent >= DiagnosticAnalysisHelper.DEFAULT_CONFIRM_CUTOFF) {
             return EAbilityStatus.DEVELOPING;
         }
         return EAbilityStatus.WEAK;
@@ -544,17 +478,5 @@ public class MockExamReportAnalysisServiceImpl implements MockExamReportAnalysis
     }
 
     private record OutputVerdict(String headline, String message, List<String> recommendations) {
-    }
-
-    private static class AbilityBucket {
-        final Long abilityId;
-        final String abilityName;
-        int total = 0;
-        int correct = 0;
-
-        AbilityBucket(Long abilityId, String abilityName) {
-            this.abilityId = abilityId;
-            this.abilityName = abilityName;
-        }
     }
 }

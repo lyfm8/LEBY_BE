@@ -6,7 +6,6 @@ import com.example.be.dto.response.diagnostic.DiagnosticResultDetailResponse;
 import com.example.be.dto.response.diagnostic.PartAbilityBreakdownResponse;
 import com.example.be.dto.response.diagnostic.PartResultDetailResponse;
 import com.example.be.dto.response.diagnostic.SectionScoresResponse;
-import com.example.be.entity.ability.Ability;
 import com.example.be.entity.ability.UserAbility;
 import com.example.be.entity.content.LearningPath;
 import com.example.be.entity.content.Part;
@@ -14,7 +13,6 @@ import com.example.be.entity.diagnostic.DiagnosticAnswer;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.PartDiagnosticResult;
 import com.example.be.entity.question.Question;
-import com.example.be.entity.question.QuestionAbility;
 import com.example.be.entity.setting.AbilityEvaluationRule;
 import com.example.be.entity.setting.ToeicScoreConversion;
 import com.example.be.entity.user.TargetProfile;
@@ -22,6 +20,8 @@ import com.example.be.enums.ability.EAbilityStatus;
 import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.service.diagnostic.service.DiagnosticReportAnalysisService;
+import com.example.be.service.diagnostic.util.DiagnosticAnalysisHelper;
+import com.example.be.service.diagnostic.util.DiagnosticAnalysisHelper.AbilityStat;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.service.part.util.ToeicPartResolver;
 import lombok.RequiredArgsConstructor;
@@ -47,8 +47,6 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
 
     private static final int MAX_PART_SCORE_PERCENT = 100;
     private static final int TOTAL_TOEIC_PARTS = 7;
-    private static final float DEFAULT_CONFIRM_CUTOFF = 50.0f;
-    private static final float DEFAULT_STABLE_CUTOFF = 75.0f;
 
     private final ToeicScoreCalculator toeicScoreCalculator;
     private final DiagnosticResultMapper diagnosticResultMapper;
@@ -70,9 +68,9 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
             boolean hasAnyReviewedAttempt
     ) {
         // Bước 1: Lập chỉ mục câu trả lời, UserAbility và AbilityEvaluationRule để tra cứu O(1)
-        Map<Long, DiagnosticAnswer> answerByQuestionId = indexAnswersByQuestionId(answers);
+        Map<Long, DiagnosticAnswer> answerByQuestionId = DiagnosticAnalysisHelper.indexAnswersByQuestionId(answers);
         Map<Long, UserAbility> userAbilityByAbilityId = indexUserAbilitiesByAbilityId(userAbilities);
-        Map<Long, AbilityEvaluationRule> ruleByAbilityId = indexRulesByAbilityId(abilityRules);
+        Map<Long, AbilityEvaluationRule> ruleByAbilityId = DiagnosticAnalysisHelper.indexRulesByAbilityId(abilityRules);
 
         // Bước 2: Nhóm câu hỏi của đề theo Part để thống kê chính xác cho từng Part và 2 kỹ năng Nghe/Đọc
         List<Question> safeQuestions = examQuestions != null ? examQuestions : Collections.emptyList();
@@ -80,7 +78,9 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
 
         int totalQuestions = !safeQuestions.isEmpty() ? safeQuestions.size() : answerByQuestionId.size();
         int totalCorrect = !safeQuestions.isEmpty()
-                ? (int) safeQuestions.stream().filter(q -> isQuestionCorrect(q, answerByQuestionId)).count()
+                ? (int) safeQuestions.stream()
+                        .filter(q -> DiagnosticAnalysisHelper.isQuestionCorrect(q, answerByQuestionId))
+                        .count()
                 : (int) answerByQuestionId.values().stream().filter(a -> Boolean.TRUE.equals(a.getIsCorrect())).count();
 
         // Bước 3: Tính điểm 2 kỹ năng Listening/Reading (5 - 495) qua bảng quy đổi ETS và cộng trực tiếp thành tổng TOEIC (10 - 990)
@@ -112,7 +112,7 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
             List<Question> partQuestions = questionsByPartId.getOrDefault(partId, Collections.emptyList());
             int partTotal = partQuestions.size();
             int partCorrect = (int) partQuestions.stream()
-                    .filter(q -> isQuestionCorrect(q, answerByQuestionId))
+                    .filter(q -> DiagnosticAnalysisHelper.isQuestionCorrect(q, answerByQuestionId))
                     .count();
             int scorePercent = Math.round(pr.getScore() != null
                     ? pr.getScore()
@@ -144,7 +144,7 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
             radarResponses.add(diagnosticResultMapper.toAbilityRadarResponse(
                     partNo,
                     scorePercent,
-                    pr.getDirective()
+                    DiagnosticAnalysisHelper.mapDirectiveToRadarStatus(pr.getDirective())
             ));
 
             if (pr.getDirective() == EPartDirective.PASS) {
@@ -205,19 +205,6 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
     // PRIVATE HELPERS
     // =========================================================================
 
-    private Map<Long, DiagnosticAnswer> indexAnswersByQuestionId(List<DiagnosticAnswer> answers) {
-        if (answers == null || answers.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        return answers.stream()
-                .filter(a -> a.getQuestion() != null)
-                .collect(Collectors.toMap(
-                        a -> a.getQuestion().getId(),
-                        a -> a,
-                        (first, second) -> first
-                ));
-    }
-
     private Map<Long, UserAbility> indexUserAbilitiesByAbilityId(List<UserAbility> userAbilities) {
         if (userAbilities == null || userAbilities.isEmpty()) {
             return Collections.emptyMap();
@@ -227,19 +214,6 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
                 .collect(Collectors.toMap(
                         ua -> ua.getAbility().getId(),
                         ua -> ua,
-                        (first, second) -> first
-                ));
-    }
-
-    private Map<Long, AbilityEvaluationRule> indexRulesByAbilityId(List<AbilityEvaluationRule> abilityRules) {
-        if (abilityRules == null || abilityRules.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        return abilityRules.stream()
-                .filter(r -> r.getAbility() != null)
-                .collect(Collectors.toMap(
-                        r -> r.getAbility().getId(),
-                        r -> r,
                         (first, second) -> first
                 ));
     }
@@ -270,7 +244,7 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
             }
             int partNo = ToeicPartResolver.resolvePartNumber(q.getPart());
             boolean isListening = ToeicPartResolver.isListeningPart(partNo);
-            boolean correct = isQuestionCorrect(q, answerByQuestionId);
+            boolean correct = DiagnosticAnalysisHelper.isQuestionCorrect(q, answerByQuestionId);
 
             if (isListening) {
                 listeningTotal++;
@@ -315,48 +289,26 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
             Map<Long, UserAbility> userAbilityByAbilityId,
             Map<Long, AbilityEvaluationRule> ruleByAbilityId
     ) {
-        Map<Long, AbilityBucket> buckets = new LinkedHashMap<>();
+        List<AbilityStat> stats = DiagnosticAnalysisHelper.aggregateAbilityStats(partQuestions, answerByQuestionId);
+        List<PartAbilityBreakdownResponse> breakdowns = new ArrayList<>(stats.size());
 
-        for (Question q : partQuestions) {
-            if (q.getQuestionAbilities() == null) {
-                continue;
-            }
-            boolean correct = isQuestionCorrect(q, answerByQuestionId);
-            for (QuestionAbility qa : q.getQuestionAbilities()) {
-                Ability ability = qa.getAbility();
-                if (ability == null) {
-                    continue;
-                }
-                AbilityBucket bucket = buckets.computeIfAbsent(
-                        ability.getId(),
-                        k -> new AbilityBucket(ability.getId(), ability.getName())
-                );
-                bucket.total++;
-                if (correct) {
-                    bucket.correct++;
-                }
-            }
-        }
-
-        List<PartAbilityBreakdownResponse> breakdowns = new ArrayList<>();
-        for (AbilityBucket bucket : buckets.values()) {
-            float accuracy = bucket.total > 0 ? (bucket.correct * 100.0f) / bucket.total : 0.0f;
+        for (AbilityStat stat : stats) {
             EAbilityStatus status = resolveAbilityStatus(
-                    bucket.abilityId,
-                    accuracy,
+                    stat.abilityId(),
+                    stat.accuracyPercent(),
                     partDirective,
                     userAbilityByAbilityId,
                     ruleByAbilityId
             );
 
             breakdowns.add(diagnosticResultMapper.toPartAbilityBreakdownResponse(
-                    bucket.abilityId,
-                    bucket.abilityName,
+                    stat.abilityId(),
+                    stat.abilityName(),
                     partNo,
                     partName,
-                    bucket.correct,
-                    bucket.total,
-                    Math.round(accuracy),
+                    stat.correctCount(),
+                    stat.totalCount(),
+                    Math.round(stat.accuracyPercent()),
                     status
             ));
         }
@@ -383,12 +335,7 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
         if (persisted != null && persisted.getStatus() != null) {
             return persisted.getStatus();
         }
-        AbilityEvaluationRule rule = ruleByAbilityId.get(abilityId);
-        if (rule != null) {
-            return rule.isWeak(accuracy, partDirective) ? EAbilityStatus.WEAK : EAbilityStatus.STABLE;
-        }
-        float cutoff = partDirective == EPartDirective.CONFIRM ? DEFAULT_CONFIRM_CUTOFF : DEFAULT_STABLE_CUTOFF;
-        return accuracy < cutoff ? EAbilityStatus.WEAK : EAbilityStatus.STABLE;
+        return DiagnosticAnalysisHelper.evaluateAbilityStatus(accuracy, partDirective, ruleByAbilityId.get(abilityId));
     }
 
     private DiagnosticAiRoadmapSummaryResponse buildRoadmapSummary(
@@ -439,25 +386,5 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
                 hasGeneratedRoadmap ? "Xem lộ trình học cá nhân của tôi" : "Quay về trang tổng quan",
                 "Tải báo cáo tóm tắt"
         );
-    }
-
-    private boolean isQuestionCorrect(Question q, Map<Long, DiagnosticAnswer> answerByQuestionId) {
-        if (q == null) {
-            return false;
-        }
-        DiagnosticAnswer ans = answerByQuestionId.get(q.getId());
-        return ans != null && Boolean.TRUE.equals(ans.getIsCorrect());
-    }
-
-    private static class AbilityBucket {
-        final Long abilityId;
-        final String abilityName;
-        int total = 0;
-        int correct = 0;
-
-        AbilityBucket(Long abilityId, String abilityName) {
-            this.abilityId = abilityId;
-            this.abilityName = abilityName;
-        }
     }
 }

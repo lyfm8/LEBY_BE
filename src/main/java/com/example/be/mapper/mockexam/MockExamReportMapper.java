@@ -7,7 +7,6 @@ import com.example.be.dto.response.mockexam.MockExamReportResponse;
 import com.example.be.dto.response.mockexam.MockExamSubmitResponse;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.DiagnosticTest;
-import com.example.be.enums.ability.EAbilityStatus;
 import com.example.be.enums.diagnostic.EExamTag;
 import org.springframework.stereotype.Component;
 
@@ -48,48 +47,6 @@ public class MockExamReportMapper {
                 .totalCorrect(totalCorrect)
                 .totalQuestions(totalQuestions)
                 .isAimAchieved(isAimAchieved)
-                .build();
-    }
-
-    /**
-     * Ánh xạ kết quả đánh giá một kỹ năng con (Ability) sang {@link PartAbilityBreakdownResponse}.
-     */
-    public PartAbilityBreakdownResponse toPartAbilityBreakdownResponse(
-            Long abilityId,
-            String abilityName,
-            int partNo,
-            String partName,
-            int correctCount,
-            int totalCount,
-            int accuracyPercent,
-            EAbilityStatus status
-    ) {
-        return PartAbilityBreakdownResponse.builder()
-                .abilityId(abilityId)
-                .abilityName(abilityName)
-                .partNo(partNo)
-                .partName(partName)
-                .correctCount(correctCount)
-                .totalCount(totalCount)
-                .accuracyPercent(accuracyPercent)
-                .status(status != null ? status.name() : null)
-                .build();
-    }
-
-    /**
-     * Ánh xạ dữ liệu một trục Part trên biểu đồ Radar 7 chiều sang {@link AbilityRadarResponse}.
-     */
-    public AbilityRadarResponse toAbilityRadarResponse(
-            int partNo,
-            int scorePercent,
-            EAbilityStatus status
-    ) {
-        return AbilityRadarResponse.builder()
-                .partNo(partNo)
-                .code("PART_" + partNo)
-                .name("Part " + partNo)
-                .score(scorePercent)
-                .status(status != null ? status.name() : null)
                 .build();
     }
 

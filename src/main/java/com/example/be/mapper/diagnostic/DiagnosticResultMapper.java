@@ -109,14 +109,14 @@ public class DiagnosticResultMapper {
     public AbilityRadarResponse toAbilityRadarResponse(
             int partNo,
             int scorePercent,
-            EPartDirective directive
+            EAbilityStatus status
     ) {
         return AbilityRadarResponse.builder()
                 .partNo(partNo)
                 .code("PART_" + partNo)
                 .name("Part " + partNo)
                 .score(scorePercent)
-                .status(mapDirectiveToRadarStatus(directive).name())
+                .status(status != null ? status.name() : null)
                 .build();
     }
 
@@ -184,17 +184,6 @@ public class DiagnosticResultMapper {
                 .hasViewedReview(hasViewedReview)
                 .canRetakeDiagnostic(canRetakeDiagnostic)
                 .build();
-    }
-
-    private EAbilityStatus mapDirectiveToRadarStatus(EPartDirective directive) {
-        if (directive == null) {
-            return EAbilityStatus.DEVELOPING;
-        }
-        return switch (directive) {
-            case PASS -> EAbilityStatus.STABLE;
-            case CONFIRM -> EAbilityStatus.DEVELOPING;
-            case ABILITY_DIAGNOSTIC, FULL_PART -> EAbilityStatus.WEAK;
-        };
     }
 
     private String resolveDirectiveLabel(EPartDirective directive) {

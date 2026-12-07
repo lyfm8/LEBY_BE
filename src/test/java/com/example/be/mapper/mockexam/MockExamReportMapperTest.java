@@ -63,10 +63,23 @@ class MockExamReportMapperTest {
         DiagnosticTest test = new DiagnosticTest();
         test.setId(2L);
 
-        PartAbilityBreakdownResponse abilityDto = mapper.toPartAbilityBreakdownResponse(
-                5L, "Từ loại", 5, "Part 5", 8, 10, 80, EAbilityStatus.STABLE
-        );
-        AbilityRadarResponse radarDto = mapper.toAbilityRadarResponse(5, 80, EAbilityStatus.STABLE);
+        PartAbilityBreakdownResponse abilityDto = PartAbilityBreakdownResponse.builder()
+                .abilityId(5L)
+                .abilityName("Từ loại")
+                .partNo(5)
+                .partName("Part 5")
+                .correctCount(8)
+                .totalCount(10)
+                .accuracyPercent(80)
+                .status(EAbilityStatus.STABLE.name())
+                .build();
+        AbilityRadarResponse radarDto = AbilityRadarResponse.builder()
+                .partNo(5)
+                .code("PART_5")
+                .name("Part 5")
+                .score(80)
+                .status(EAbilityStatus.STABLE.name())
+                .build();
         MockExamPartComparisonItem partDto = mapper.toPartComparisonItem(
                 5L, 5, "Part 5", 8, 10, 80, 50, 30, List.of(abilityDto)
         );
