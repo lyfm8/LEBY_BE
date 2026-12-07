@@ -9,6 +9,7 @@ import com.example.be.entity.content.Lesson;
 import com.example.be.entity.content.Module;
 import com.example.be.entity.content.ModuleAbility;
 import com.example.be.entity.content.Part;
+import com.example.be.enums.content.ELessonType;
 import com.example.be.enums.content.EModuleStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -88,10 +89,10 @@ public class ModuleMapper {
         int totalPractice = 0;
         if (lessons != null) {
             for (Lesson l : lessons) {
-                if (l.getVideoUrl() != null && !l.getVideoUrl().isBlank()) {
-                    totalVideo++;
-                } else {
+                if (l.getLessonType() == ELessonType.PRACTICE) {
                     totalPractice++;
+                } else {
+                    totalVideo++;
                 }
             }
         }
@@ -138,10 +139,10 @@ public class ModuleMapper {
         int totalPractice = 0;
         if (module.getLessons() != null) {
             for (Lesson l : module.getLessons()) {
-                if (l.getVideoUrl() != null && !l.getVideoUrl().isBlank()) {
-                    totalVideo++;
-                } else {
+                if (l.getLessonType() == ELessonType.PRACTICE) {
                     totalPractice++;
+                } else {
+                    totalVideo++;
                 }
             }
         }
