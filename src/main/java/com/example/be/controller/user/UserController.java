@@ -3,6 +3,7 @@ package com.example.be.controller.user;
 import com.example.be.common.ApiResponse;
 import com.example.be.dto.request.user.ChangePasswordRequest;
 import com.example.be.dto.request.user.UpdateProfileRequest;
+import com.example.be.dto.response.user.LearningPathHistoryResponse;
 import com.example.be.dto.response.user.ProfileResponse;
 import com.example.be.entity.user.User;
 import com.example.be.security.JwtTokenProvider;
@@ -22,6 +23,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 /**
  * Controller xử lý các yêu cầu liên quan đến hồ sơ cá nhân và bảo mật tài khoản người dùng (UC15 & UC16).
@@ -56,6 +59,25 @@ public class UserController {
                 .success(true)
                 .message("Tải thông tin hồ sơ cá nhân thành công")
                 .data(profile)
+                .build());
+    }
+
+    /**
+     * Lấy lịch sử toàn bộ các lộ trình học tập (đang học, đã hoàn thành, đã lưu trữ) của người dùng hiện tại (UC15).
+     *
+     * @param currentUser Thực thể User được tiêm tự động từ Spring Security Context (chống IDOR)
+     * @return ResponseEntity bọc ApiResponse chứa danh sách lịch sử lộ trình
+     */
+    @GetMapping("/learning-paths/history")
+    @PreAuthorize(Roles.ANY_AUTHENTICATED)
+    public ResponseEntity<ApiResponse<List<LearningPathHistoryResponse>>> getLearningPathHistory(
+            @AuthenticationPrincipal User currentUser
+    ) {
+        List<LearningPathHistoryResponse> history = profileService.getLearningPathHistory(currentUser.getId());
+        return ResponseEntity.ok(ApiResponse.<List<LearningPathHistoryResponse>>builder()
+                .success(true)
+                .message("Tải lịch sử lộ trình học tập thành công")
+                .data(history)
                 .build());
     }
 

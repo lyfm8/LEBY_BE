@@ -2,9 +2,12 @@ package com.example.be.service.user.implement;
 
 import com.example.be.dto.request.user.ChangePasswordRequest;
 import com.example.be.dto.request.user.UpdateProfileRequest;
+import com.example.be.dto.response.user.LearningPathHistoryResponse;
 import com.example.be.dto.response.user.ProfileResponse;
 import com.example.be.dto.response.user.UserSkillStatResponse;
 import com.example.be.entity.ability.UserAbility;
+import com.example.be.entity.content.LearningPath;
+import com.example.be.entity.content.LearningPathItem;
 import com.example.be.entity.setting.AbilityEvaluationRule;
 import com.example.be.entity.user.User;
 import com.example.be.enums.ability.EAbilityStatus;
@@ -15,6 +18,8 @@ import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.user.ProfileMapper;
 import com.example.be.repository.ability.UserAbilityRepository;
+import com.example.be.repository.content.LearningPathItemRepository;
+import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.UserMistakeQueryRepository;
 import com.example.be.repository.media.MediaRepository;
 import com.example.be.repository.setting.AbilityEvaluationRuleRepository;
@@ -60,6 +65,8 @@ public class ProfileServiceImpl implements ProfileService {
     private final UserAbilityRepository userAbilityRepository;
     private final UserMistakeQueryRepository userMistakeQueryRepository;
     private final AbilityEvaluationRuleRepository abilityEvaluationRuleRepository;
+    private final LearningPathRepository learningPathRepository;
+    private final LearningPathItemRepository learningPathItemRepository;
     private final MediaRepository mediaRepository;
     private final MediaService mediaService;
     private final PasswordEncoder passwordEncoder;
@@ -84,6 +91,44 @@ public class ProfileServiceImpl implements ProfileService {
 
         // Bước 3: Ánh xạ thực thể sang DTO thông qua ProfileMapper
         return profileMapper.toProfileResponseWithSkills(user, aggregatedSkills);
+    }
+
+    /**
+     * Lấy lịch sử toàn bộ các phiên bản lộ trình học tập (ACTIVE, COMPLETED, ARCHIVED) của người dùng.
+     * Chỉ dùng tối đa 2 truy vấn SQL (lộ trình + nạp theo lô toàn bộ chặng học) để triệt tiêu N+1 Query.
+     *
+     * @param userId ID định danh của người dùng
+     * @return Danh sách LearningPathHistoryResponse sắp xếp từ mới nhất đến cũ nhất
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<LearningPathHistoryResponse> getLearningPathHistory(Long userId) {
+        List<LearningPath> paths = learningPathRepository.findWithTargetProfileByUserIdOrderByCreatedAtDesc(userId);
+        if (paths == null || paths.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> pathIds = paths.stream()
+                .map(LearningPath::getId)
+                .filter(Objects::nonNull)
+                .toList();
+
+        Map<Long, List<LearningPathItem>> itemsByPathId = learningPathItemRepository
+                .findByLearningPathIdInWithModuleAndPartOrderByOrderNoAsc(pathIds)
+                .stream()
+                .filter(item -> item.getLearningPath() != null && item.getLearningPath().getId() != null)
+                .collect(Collectors.groupingBy(
+                        item -> item.getLearningPath().getId(),
+                        LinkedHashMap::new,
+                        Collectors.toList()
+                ));
+
+        return paths.stream()
+                .map(path -> profileMapper.toLearningPathHistoryResponse(
+                        path,
+                        itemsByPathId.getOrDefault(path.getId(), List.of())
+                ))
+                .toList();
     }
 
     /**

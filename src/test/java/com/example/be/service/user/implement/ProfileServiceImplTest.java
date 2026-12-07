@@ -2,21 +2,30 @@ package com.example.be.service.user.implement;
 
 import com.example.be.dto.request.user.ChangePasswordRequest;
 import com.example.be.dto.request.user.UpdateProfileRequest;
+import com.example.be.dto.response.user.LearningPathHistoryResponse;
 import com.example.be.dto.response.user.ProfileResponse;
 import com.example.be.dto.response.user.UserSkillStatResponse;
 import com.example.be.entity.ability.Ability;
 import com.example.be.entity.ability.UserAbility;
+import com.example.be.entity.content.LearningPath;
+import com.example.be.entity.content.LearningPathItem;
+import com.example.be.entity.content.Module;
 import com.example.be.entity.content.Part;
 import com.example.be.entity.media.Media;
 import com.example.be.entity.setting.AbilityEvaluationRule;
+import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
 import com.example.be.enums.ability.EAbilityStatus;
+import com.example.be.enums.content.ELearningPathStatus;
+import com.example.be.enums.content.ELessonStatus;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.enums.media.EMediaStatus;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.user.ProfileMapper;
 import com.example.be.repository.ability.UserAbilityRepository;
+import com.example.be.repository.content.LearningPathItemRepository;
+import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.UserMistakeQueryRepository;
 import com.example.be.repository.media.MediaRepository;
 import com.example.be.repository.setting.AbilityEvaluationRuleRepository;
@@ -61,6 +70,12 @@ class ProfileServiceImplTest {
     private AbilityEvaluationRuleRepository abilityEvaluationRuleRepository;
 
     @Mock
+    private LearningPathRepository learningPathRepository;
+
+    @Mock
+    private LearningPathItemRepository learningPathItemRepository;
+
+    @Mock
     private MediaRepository mediaRepository;
 
     @Mock
@@ -78,6 +93,8 @@ class ProfileServiceImplTest {
                 userAbilityRepository,
                 userMistakeQueryRepository,
                 abilityEvaluationRuleRepository,
+                learningPathRepository,
+                learningPathItemRepository,
                 mediaRepository,
                 mediaService,
                 passwordEncoder,
@@ -260,6 +277,98 @@ class ProfileServiceImplTest {
         assertThat(user.getPassword()).isEqualTo("hashed-new");
         assertThat(user.getTokenVersion()).isEqualTo(2);
         verify(userRepository).save(user);
+    }
+
+    @Test
+    void getLearningPathHistory_whenEmpty_returnsEmptyListWithoutQueryingItems() {
+        when(learningPathRepository.findWithTargetProfileByUserIdOrderByCreatedAtDesc(USER_ID))
+                .thenReturn(Collections.emptyList());
+
+        List<LearningPathHistoryResponse> result = profileService.getLearningPathHistory(USER_ID);
+
+        assertThat(result).isEmpty();
+        verify(learningPathItemRepository, never()).findByLearningPathIdInWithModuleAndPartOrderByOrderNoAsc(anyCollection());
+    }
+
+    @Test
+    void getLearningPathHistory_batchLoadsItemsAndCalculatesProgress() {
+        TargetProfile target650 = new TargetProfile();
+        target650.setTargetTotalScore(650);
+        target650.setDescription("Mục tiêu TOEIC 650");
+
+        TargetProfile target550 = new TargetProfile();
+        target550.setTargetTotalScore(550);
+        target550.setDescription("Mục tiêu TOEIC 550");
+
+        LearningPath activePath = new LearningPath();
+        activePath.setId(20L);
+        activePath.setVersion(2);
+        activePath.setStatus(ELearningPathStatus.ACTIVE);
+        activePath.setTargetProfile(target650);
+
+        LearningPath archivedPath = new LearningPath();
+        archivedPath.setId(10L);
+        archivedPath.setVersion(1);
+        archivedPath.setStatus(ELearningPathStatus.ARCHIVED);
+        archivedPath.setTargetProfile(target550);
+
+        Part part1 = new Part();
+        part1.setId(1L);
+        part1.setName("Part 1: Photographs");
+
+        Module mod1 = new Module();
+        mod1.setId(101L);
+        mod1.setTitle("Part 1 Core");
+        mod1.setPart(part1);
+
+        Module mod2 = new Module();
+        mod2.setId(102L);
+        mod2.setTitle("Part 1 Advanced");
+        mod2.setPart(part1);
+
+        LearningPathItem item1 = new LearningPathItem();
+        item1.setLearningPath(activePath);
+        item1.setModule(mod1);
+        item1.setOrderNo(1);
+        item1.setStatus(ELessonStatus.COMPLETED);
+        item1.setProgressPercent(100);
+        item1.setIsCorrect(true);
+
+        LearningPathItem item2 = new LearningPathItem();
+        item2.setLearningPath(activePath);
+        item2.setModule(mod2);
+        item2.setOrderNo(2);
+        item2.setStatus(ELessonStatus.IN_PROGRESS);
+        item2.setProgressPercent(40);
+        item2.setIsCorrect(false);
+
+        LearningPathItem archivedItem = new LearningPathItem();
+        archivedItem.setLearningPath(archivedPath);
+        archivedItem.setModule(mod1);
+        archivedItem.setOrderNo(1);
+        archivedItem.setStatus(ELessonStatus.COMPLETED);
+        archivedItem.setProgressPercent(100);
+        archivedItem.setIsCorrect(true);
+
+        when(learningPathRepository.findWithTargetProfileByUserIdOrderByCreatedAtDesc(USER_ID))
+                .thenReturn(List.of(activePath, archivedPath));
+        when(learningPathItemRepository.findByLearningPathIdInWithModuleAndPartOrderByOrderNoAsc(List.of(20L, 10L)))
+                .thenReturn(List.of(item1, item2, archivedItem));
+
+        List<LearningPathHistoryResponse> history = profileService.getLearningPathHistory(USER_ID);
+
+        assertThat(history).hasSize(2);
+        assertThat(history.get(0).getId()).isEqualTo(20L);
+        assertThat(history.get(0).getTargetTotalScore()).isEqualTo(650);
+        assertThat(history.get(0).getTotalModules()).isEqualTo(2);
+        assertThat(history.get(0).getCompletedModules()).isEqualTo(1);
+        assertThat(history.get(0).getProgressPercent()).isEqualTo(50);
+        assertThat(history.get(0).getItems()).hasSize(2);
+
+        assertThat(history.get(1).getId()).isEqualTo(10L);
+        assertThat(history.get(1).getStatus()).isEqualTo(ELearningPathStatus.ARCHIVED);
+        assertThat(history.get(1).getCompletedModules()).isEqualTo(1);
+        assertThat(history.get(1).getProgressPercent()).isEqualTo(100);
     }
 
     private User buildUser(Long id) {
