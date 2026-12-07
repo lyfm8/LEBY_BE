@@ -13,7 +13,7 @@ import com.example.be.dto.response.mockexam.MockExamRoomResponse;
 import com.example.be.dto.response.mockexam.MockExamSubmitResponse;
 import com.example.be.entity.user.User;
 import com.example.be.security.Roles;
-import com.example.be.service.mockexam.service.UserMockExamService;
+import com.example.be.service.examination.service.UserMockExamService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;

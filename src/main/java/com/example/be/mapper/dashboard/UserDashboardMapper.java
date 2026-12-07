@@ -23,7 +23,7 @@ import com.example.be.enums.ability.ESection;
 import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.diagnostic.ETestType;
-import com.example.be.service.part.util.ToeicPartResolver;
+import com.example.be.service.examination.util.ToeicPartResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 

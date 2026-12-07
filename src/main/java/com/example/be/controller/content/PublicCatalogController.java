@@ -2,7 +2,7 @@ package com.example.be.controller.content;
 
 import com.example.be.common.ApiResponse;
 import com.example.be.dto.response.content.PublicCatalogResponse;
-import com.example.be.service.content.service.PublicCatalogService;
+import com.example.be.service.roadmap.service.PublicRoadmapService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class PublicCatalogController {
 
-    private final PublicCatalogService publicCatalogService;
+    private final PublicRoadmapService publicCatalogService;
 
     /**
      * Lấy danh sách 7 Part cùng các mô-đun đã xuất bản và số lượng bài giảng/thực hành/test.

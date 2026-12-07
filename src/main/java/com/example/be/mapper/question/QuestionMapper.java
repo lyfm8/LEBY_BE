@@ -23,7 +23,7 @@ import com.example.be.entity.question.QuestionAbility;
 import com.example.be.entity.question.QuestionMedia;
 import com.example.be.enums.media.EMediaKind;
 import com.example.be.enums.question.EQuestionType;
-import com.example.be.service.question.util.MediaKindResolver;
+import com.example.be.service.media.util.MediaKindResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;

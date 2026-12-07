@@ -4,7 +4,7 @@ import com.example.be.common.ApiResponse;
 import com.example.be.dto.request.setting.CreateTargetPartThresholdRequest;
 import com.example.be.dto.request.setting.UpdateTargetPartThresholdRequest;
 import com.example.be.dto.response.setting.TargetPartThresholdResponse;
-import com.example.be.service.setting.service.TargetPartThresholdService;
+import com.example.be.service.admin.service.AdminTargetPartThresholdService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,7 +27,7 @@ import java.util.List;
 @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
 public class AdminTargetPartThresholdController {
 
-    private final TargetPartThresholdService thresholdService;
+    private final AdminTargetPartThresholdService thresholdService;
 
     @GetMapping
     public ApiResponse<List<TargetPartThresholdResponse>> getAllThresholds() {

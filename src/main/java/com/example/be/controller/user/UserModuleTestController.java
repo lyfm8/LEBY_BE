@@ -11,7 +11,7 @@ import com.example.be.dto.response.exam.StartModuleTestResponse;
 import com.example.be.dto.response.exam.SubmitModuleTestResponse;
 import com.example.be.entity.user.User;
 import com.example.be.security.Roles;
-import com.example.be.service.exam.service.UserModuleTestService;
+import com.example.be.service.examination.service.UserModuleTestService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;

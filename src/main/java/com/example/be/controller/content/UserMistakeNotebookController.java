@@ -8,7 +8,7 @@ import com.example.be.dto.response.content.MistakeRetrySubmitResponse;
 import com.example.be.entity.user.User;
 import com.example.be.enums.content.EMistakeSourceType;
 import com.example.be.security.Roles;
-import com.example.be.service.content.service.UserMistakeNotebookService;
+import com.example.be.service.user.service.UserMistakeNotebookService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;

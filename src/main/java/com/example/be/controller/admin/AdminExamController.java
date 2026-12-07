@@ -12,7 +12,7 @@ import com.example.be.entity.user.User;
 import com.example.be.enums.diagnostic.EExamStatus;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.security.Roles;
-import com.example.be.service.diagnostic.service.AdminExamService;
+import com.example.be.service.admin.service.AdminExamService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;

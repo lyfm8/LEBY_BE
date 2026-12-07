@@ -6,7 +6,7 @@ import com.example.be.dto.response.user.AdminUserDetailResponse;
 import com.example.be.dto.response.user.UserActiveExamStatusResponse;
 import com.example.be.dto.response.user.UserResponse;
 import com.example.be.security.Roles;
-import com.example.be.service.user.service.UserService;
+import com.example.be.service.admin.service.AdminUserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -42,7 +42,7 @@ public class AdminUserController {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private static final String EXPORT_FILENAME = "danh-sach-nguoi-dung.xlsx";
 
-    private final UserService userService;
+    private final AdminUserService userService;
 
     /**
      * Lấy danh sách tài khoản người dùng có phân trang và bộ lọc.

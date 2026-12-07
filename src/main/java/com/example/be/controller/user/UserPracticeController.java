@@ -4,7 +4,7 @@ import com.example.be.common.ApiResponse;
 import com.example.be.dto.response.exam.PracticeRoomResponse;
 import com.example.be.entity.user.User;
 import com.example.be.security.Roles;
-import com.example.be.service.exam.service.UserPracticeService;
+import com.example.be.service.examination.service.UserPracticeService;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;

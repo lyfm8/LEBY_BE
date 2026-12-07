@@ -6,7 +6,7 @@ import com.example.be.dto.response.content.LessonProgressResponse;
 import com.example.be.dto.response.content.UserLessonDetailResponse;
 import com.example.be.entity.user.User;
 import com.example.be.security.Roles;
-import com.example.be.service.content.service.UserLessonService;
+import com.example.be.service.lesson.service.UserLessonService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;

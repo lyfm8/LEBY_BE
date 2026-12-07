@@ -9,7 +9,7 @@ import com.example.be.dto.request.content.UpdateLessonRequest;
 import com.example.be.dto.response.content.LessonDetailResponse;
 import com.example.be.dto.response.content.LessonSummaryResponse;
 import com.example.be.dto.response.content.PracticeQuestionResponse;
-import com.example.be.service.content.service.AdminLessonService;
+import com.example.be.service.admin.service.AdminLessonService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;

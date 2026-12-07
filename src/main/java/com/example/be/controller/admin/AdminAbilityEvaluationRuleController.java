@@ -4,7 +4,7 @@ import com.example.be.common.ApiResponse;
 import com.example.be.dto.request.setting.CreateAbilityEvaluationRuleRequest;
 import com.example.be.dto.request.setting.UpdateAbilityEvaluationRuleRequest;
 import com.example.be.dto.response.setting.AbilityEvaluationRuleResponse;
-import com.example.be.service.setting.service.AbilityEvaluationRuleService;
+import com.example.be.service.admin.service.AdminAbilityEvaluationRuleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,7 +27,7 @@ import java.util.List;
 @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
 public class AdminAbilityEvaluationRuleController {
 
-    private final AbilityEvaluationRuleService ruleService;
+    private final AdminAbilityEvaluationRuleService ruleService;
 
     @GetMapping
     public ApiResponse<List<AbilityEvaluationRuleResponse>> getAllRules() {

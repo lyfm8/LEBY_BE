@@ -5,8 +5,8 @@ import com.example.be.dto.request.ability.AbilityRequest;
 import com.example.be.dto.request.content.PartRequest;
 import com.example.be.dto.response.ability.AbilityResponse;
 import com.example.be.dto.response.content.PartResponse;
-import com.example.be.service.ability.service.AbilityService;
-import com.example.be.service.part.service.PartService;
+import com.example.be.service.admin.service.AdminAbilityService;
+import com.example.be.service.admin.service.AdminPartService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -29,8 +29,8 @@ import java.util.List;
 @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
 public class AdminPartController {
 
-    private final PartService partService;
-    private final AbilityService abilityService;
+    private final AdminPartService partService;
+    private final AdminAbilityService abilityService;
 
     @GetMapping
     public ApiResponse<List<PartResponse>> getAllParts() {

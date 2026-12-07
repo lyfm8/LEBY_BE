@@ -4,7 +4,7 @@ import com.example.be.common.ApiResponse;
 import com.example.be.dto.request.user.TargetProfileRequest;
 import com.example.be.dto.response.user.TargetProfileResponse;
 import com.example.be.security.Roles;
-import com.example.be.service.user.service.TargetProfileService;
+import com.example.be.service.admin.service.AdminTargetProfileService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,7 +30,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AdminTargetProfileController {
 
-    private final TargetProfileService targetProfileService;
+    private final AdminTargetProfileService targetProfileService;
 
     /**
      * Lấy danh sách toàn bộ mốc điểm mục tiêu AIM (cho phép cả Teacher và Admin tra cứu cấu hình).

@@ -10,7 +10,7 @@ import com.example.be.dto.response.mockexam.MockExamReviewResponse;
 import com.example.be.dto.response.mockexam.MockExamRoomResponse;
 import com.example.be.entity.user.User;
 import com.example.be.enums.diagnostic.EExamTag;
-import com.example.be.service.mockexam.service.UserMockExamService;
+import com.example.be.service.examination.service.UserMockExamService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;

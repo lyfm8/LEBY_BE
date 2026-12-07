@@ -3,7 +3,7 @@ package com.example.be.mapper.media;
 import com.example.be.dto.request.media.SaveMediaRequest;
 import com.example.be.dto.response.media.SavedMediaResponse;
 import com.example.be.entity.media.Media;
-import com.example.be.service.question.util.MediaKindResolver;
+import com.example.be.service.media.util.MediaKindResolver;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
