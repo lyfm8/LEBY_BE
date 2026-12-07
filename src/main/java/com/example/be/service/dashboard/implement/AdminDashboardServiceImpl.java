@@ -8,6 +8,7 @@ import com.example.be.dto.response.dashboard.TopDifficultModuleDto;
 import com.example.be.dto.response.dashboard.UsersByMonthDto;
 import com.example.be.entity.content.ModuleTestAttempt;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
+import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
 import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.diagnostic.EAttemptStatus;
@@ -20,6 +21,7 @@ import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.ModuleRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
 import com.example.be.repository.diagnostic.DiagnosticAttemptRepository;
+import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.dashboard.service.AdminDashboardService;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +35,11 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Triển khai nghiệp vụ tổng hợp thống kê phân tích số liệu cho Quản trị viên (Admin Dashboard A01).
@@ -45,7 +51,10 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class AdminDashboardServiceImpl implements AdminDashboardService {
 
+    private static final List<Integer> DEFAULT_AIM_SCORES = List.of(450, 550, 650, 750, 850);
+
     private final UserRepository userRepository;
+    private final TargetProfileRepository targetProfileRepository;
     private final ModuleTestAttemptRepository moduleTestAttemptRepository;
     private final DiagnosticAttemptRepository diagnosticAttemptRepository;
     private final LearningPathRepository learningPathRepository;
@@ -73,8 +82,8 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         // Bước 3: Thống kê tăng trưởng 6 tháng gần nhất (Học viên mới & Lượt nộp bài thi)
         List<UsersByMonthDto> usersByMonth = calculateUsersByMonth(now);
 
-        // Bước 4: Thống kê tỷ lệ phân bố theo mốc điểm mục tiêu TOEIC (AIM)
-        List<AimDistributionDto> aimDistribution = calculateAimDistribution(stats.getTotalUsers());
+        // Bước 4: Thống kê tỷ lệ phân bố đầy đủ theo toàn bộ các mốc điểm mục tiêu TOEIC (AIM)
+        List<AimDistributionDto> aimDistribution = calculateAimDistribution();
 
         // Bước 5: Truy vấn Top 5 mô-đun có tỷ lệ thi trượt cao nhất (O(N) Pushdown)
         List<TopDifficultModuleDto> topDifficultModules = findTopDifficultModules();
@@ -205,24 +214,48 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     }
 
     /**
-     * Thống kê phân bố học viên theo từng mốc mục tiêu AIM.
+     * Thống kê phân bố học viên đầy đủ theo tất cả mốc mục tiêu AIM trong hệ thống (bao gồm cả mốc có 0 học viên).
      */
-    private List<AimDistributionDto> calculateAimDistribution(long totalUsers) {
-        List<AimDistributionDto> distribution = new ArrayList<>();
+    private List<AimDistributionDto> calculateAimDistribution() {
         List<Object[]> rawCounts = userRepository.countUsersByAimTarget(ERole.STUDENT);
+        Map<Integer, Long> countByScore = new HashMap<>();
+        long totalAssigned = 0L;
 
         for (Object[] row : rawCounts) {
             if (row[0] != null) {
                 int aimScore = ((Number) row[0]).intValue();
                 long count = ((Number) row[1]).longValue();
-                double percent = adminDashboardMapper.calculatePercentage(count, totalUsers);
-
-                distribution.add(AimDistributionDto.builder()
-                        .aimName("AIM " + aimScore)
-                        .count(count)
-                        .percent(percent)
-                        .build());
+                countByScore.put(aimScore, count);
+                totalAssigned += count;
             }
+        }
+
+        // Ưu tiên lấy danh sách mốc AIM chuẩn từ bảng target_profiles theo thứ tự điểm tăng dần
+        List<TargetProfile> profiles = targetProfileRepository.findAllByOrderByTargetTotalScoreAsc();
+        Set<Integer> orderedScores = new LinkedHashSet<>();
+        if (profiles != null && !profiles.isEmpty()) {
+            for (TargetProfile profile : profiles) {
+                if (profile.getTargetTotalScore() != null) {
+                    orderedScores.add(profile.getTargetTotalScore());
+                }
+            }
+        } else {
+            orderedScores.addAll(DEFAULT_AIM_SCORES);
+        }
+
+        // Bảo toàn thêm các mốc điểm đang có học viên chọn (nếu có mốc ngoài danh sách mặc định)
+        countByScore.keySet().stream().sorted().forEach(orderedScores::add);
+
+        List<AimDistributionDto> distribution = new ArrayList<>();
+        for (Integer score : orderedScores) {
+            long count = countByScore.getOrDefault(score, 0L);
+            double percent = adminDashboardMapper.calculatePercentage(count, totalAssigned);
+
+            distribution.add(AimDistributionDto.builder()
+                    .aimName("AIM " + score)
+                    .count(count)
+                    .percent(percent)
+                    .build());
         }
         return distribution;
     }

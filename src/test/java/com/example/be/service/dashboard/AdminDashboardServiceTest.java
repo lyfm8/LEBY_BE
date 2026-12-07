@@ -2,6 +2,7 @@ package com.example.be.service.dashboard;
 
 import com.example.be.dto.response.dashboard.AdminDashboardSummaryResponse;
 import com.example.be.dto.response.dashboard.DashboardStatsDto;
+import com.example.be.entity.user.TargetProfile;
 import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.ETestResult;
@@ -13,6 +14,7 @@ import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.ModuleRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
 import com.example.be.repository.diagnostic.DiagnosticAttemptRepository;
+import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.dashboard.implement.AdminDashboardServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,6 +45,9 @@ class AdminDashboardServiceTest {
     private UserRepository userRepository;
 
     @Mock
+    private TargetProfileRepository targetProfileRepository;
+
+    @Mock
     private ModuleTestAttemptRepository moduleTestAttemptRepository;
 
     @Mock
@@ -62,6 +67,7 @@ class AdminDashboardServiceTest {
         adminDashboardMapper = new AdminDashboardMapper();
         adminDashboardService = new AdminDashboardServiceImpl(
                 userRepository,
+                targetProfileRepository,
                 moduleTestAttemptRepository,
                 diagnosticAttemptRepository,
                 learningPathRepository,
@@ -88,6 +94,13 @@ class AdminDashboardServiceTest {
 
         when(moduleRepository.count()).thenReturn(14L);
 
+        when(targetProfileRepository.findAllByOrderByTargetTotalScoreAsc()).thenReturn(List.of(
+                createTargetProfile(450),
+                createTargetProfile(550),
+                createTargetProfile(650),
+                createTargetProfile(750),
+                createTargetProfile(850)
+        ));
         when(userRepository.countUsersByAimTarget(ERole.STUDENT)).thenReturn(Collections.singletonList(
                 new Object[]{650, 40L}
         ));
@@ -111,8 +124,13 @@ class AdminDashboardServiceTest {
         assertThat(stats.getTotalModules()).isEqualTo(14L);
 
         assertThat(response.getUsersByMonth()).hasSize(6);
-        assertThat(response.getAimDistribution()).hasSize(1);
-        assertThat(response.getAimDistribution().get(0).getAimName()).isEqualTo("AIM 650");
+        assertThat(response.getAimDistribution()).hasSize(5);
+        assertThat(response.getAimDistribution())
+                .extracting("aimName")
+                .containsExactly("AIM 450", "AIM 550", "AIM 650", "AIM 750", "AIM 850");
+        assertThat(response.getAimDistribution().get(0).getCount()).isEqualTo(0L);
+        assertThat(response.getAimDistribution().get(2).getCount()).isEqualTo(40L);
+        assertThat(response.getAimDistribution().get(2).getPercent()).isEqualTo(100.0);
         assertThat(response.getTopDifficultModules()).hasSize(1);
         assertThat(response.getTopDifficultModules().get(0).getFailPercent()).isEqualTo(40.0); // 8 / 20 * 100
     }
@@ -267,5 +285,12 @@ class AdminDashboardServiceTest {
         verify(moduleTestAttemptRepository).countByIsSubmittedTrueAndSubmittedAtBetween(
                 eq(LocalDate.now().atStartOfDay()), any(LocalDateTime.class)
         );
+    }
+
+    private TargetProfile createTargetProfile(int score) {
+        TargetProfile profile = new TargetProfile();
+        profile.setTargetTotalScore(score);
+        profile.setStatus(true);
+        return profile;
     }
 }
