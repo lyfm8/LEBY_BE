@@ -70,22 +70,20 @@ public class MockExamRoomMapper {
 
     /**
      * Ánh xạ một lượt thi thử đã hoàn thành sang dòng lịch sử thi (UC17 & UC18).
+     * Các giá trị tổng điểm và quyền mở khóa xem đáp án được tính sẵn từ tầng Service.
      */
     public MockExamHistoryItemResponse toHistoryItemResponse(
             DiagnosticAttempt attempt,
+            EExamTag examTag,
             int listeningScore,
             int readingScore,
+            int totalToeicScore,
             int totalCorrect,
             int totalQuestions,
-            Integer targetScore
+            Boolean isAimAchieved,
+            boolean canViewReview
     ) {
         DiagnosticTest test = attempt.getDiagnosticTest();
-        EExamTag examTag = test != null && test.getExamTag() != null ? test.getExamTag() : EExamTag.PRACTICE;
-        int totalToeicScore = listeningScore + readingScore;
-        Boolean isAimAchieved = (examTag == EExamTag.OUTPUT && targetScore != null)
-                ? totalToeicScore >= targetScore
-                : null;
-        boolean canViewReview = MockExamReportMapper.isReviewUnlocked(examTag, totalToeicScore, targetScore);
 
         return MockExamHistoryItemResponse.builder()
                 .attemptId(attempt.getId())

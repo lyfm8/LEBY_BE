@@ -26,12 +26,13 @@ import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.content.UserMistakeNotebookMapper;
-import com.example.be.mapper.mockexam.MockExamReportMapper;
 import com.example.be.repository.content.UserMistakeQueryRepository;
 import com.example.be.repository.question.QuestionAbilityRepository;
 import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.service.content.service.UserMistakeNotebookService;
 import com.example.be.service.exam.util.QuestionBatchLoader;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
+import com.example.be.service.mockexam.service.MockExamReportAnalysisService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -79,7 +80,8 @@ public class UserMistakeNotebookServiceImpl implements UserMistakeNotebookServic
     private final QuestionAbilityRepository questionAbilityRepository;
     private final ToeicScoreConversionRepository toeicScoreConversionRepository;
     private final QuestionBatchLoader questionBatchLoader;
-    private final MockExamReportMapper mockExamReportMapper;
+    private final ToeicScoreCalculator toeicScoreCalculator;
+    private final MockExamReportAnalysisService mockExamReportAnalysisService;
     private final UserMistakeNotebookMapper userMistakeNotebookMapper;
 
     /**
@@ -482,20 +484,20 @@ public class UserMistakeNotebookServiceImpl implements UserMistakeNotebookServic
             if (counter == null) {
                 continue;
             }
-            int listeningScore = mockExamReportMapper.resolveSectionToeicScore(
+            int listeningScore = toeicScoreCalculator.resolveSectionScore(
                     counter.listeningCorrect,
                     counter.listeningTotal,
                     true,
                     conversionMap
             );
-            int readingScore = mockExamReportMapper.resolveSectionToeicScore(
+            int readingScore = toeicScoreCalculator.resolveSectionScore(
                     counter.readingCorrect,
                     counter.readingTotal,
                     false,
                     conversionMap
             );
-            int totalToeicScore = listeningScore + readingScore;
-            if (MockExamReportMapper.isReviewUnlocked(EExamTag.OUTPUT, totalToeicScore, targetScore)) {
+            int totalToeicScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
+            if (mockExamReportAnalysisService.isReviewUnlocked(EExamTag.OUTPUT, totalToeicScore, targetScore)) {
                 unlockedIds.add(attemptId);
             }
         }

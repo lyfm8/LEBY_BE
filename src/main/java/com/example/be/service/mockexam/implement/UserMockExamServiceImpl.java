@@ -36,7 +36,6 @@ import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
-import com.example.be.mapper.mockexam.MockExamReportMapper;
 import com.example.be.mapper.mockexam.MockExamRoomMapper;
 import com.example.be.mapper.question.ExamQuestionMapper;
 import com.example.be.repository.content.LearningPathItemRepository;
@@ -54,6 +53,8 @@ import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.exam.util.QuestionBatchLoader;
+import com.example.be.service.exam.util.ToeicScoreCalculator;
+import com.example.be.service.mockexam.service.MockExamReportAnalysisService;
 import com.example.be.service.mockexam.service.UserMockExamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -111,9 +112,10 @@ public class UserMockExamServiceImpl implements UserMockExamService {
     private final LearningPathRepository learningPathRepo;
     private final LearningPathItemRepository learningPathItemRepo;
     private final QuestionBatchLoader questionBatchLoader;
+    private final ToeicScoreCalculator toeicScoreCalculator;
     private final ExamQuestionMapper examQuestionMapper;
     private final MockExamRoomMapper mockExamRoomMapper;
-    private final MockExamReportMapper mockExamReportMapper;
+    private final MockExamReportAnalysisService mockExamReportAnalysisService;
 
     @Override
     @Transactional(readOnly = true)
@@ -168,13 +170,13 @@ public class UserMockExamServiceImpl implements UserMockExamService {
             SectionCounts totals = testQuestionCounts.getOrDefault(testId, new SectionCounts());
             SectionCounts corrects = correctCountsByAttemptId.getOrDefault(attempt.getId(), new SectionCounts());
 
-            int listeningScore = mockExamReportMapper.resolveSectionToeicScore(
+            int listeningScore = toeicScoreCalculator.resolveSectionScore(
                     corrects.listening, totals.listening, true, conversionMap
             );
-            int readingScore = mockExamReportMapper.resolveSectionToeicScore(
+            int readingScore = toeicScoreCalculator.resolveSectionScore(
                     corrects.reading, totals.reading, false, conversionMap
             );
-            int totalScore = listeningScore + readingScore;
+            int totalScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
 
             attemptCountByTestId.merge(testId, 1, Integer::sum);
             bestScoreByTestId.merge(testId, totalScore, Math::max);
@@ -182,14 +184,26 @@ public class UserMockExamServiceImpl implements UserMockExamService {
             Integer attemptAim = attempt.getTargetProfile() != null
                     ? attempt.getTargetProfile().getTargetTotalScore()
                     : userTargetScore;
+            EExamTag attemptTag = attempt.getDiagnosticTest().getExamTag() != null
+                    ? attempt.getDiagnosticTest().getExamTag()
+                    : EExamTag.PRACTICE;
+            Boolean isAimAchieved = (attemptTag == EExamTag.OUTPUT && attemptAim != null)
+                    ? totalScore >= attemptAim
+                    : null;
+            boolean canViewReview = mockExamReportAnalysisService.isReviewUnlocked(
+                    attemptTag, totalScore, attemptAim
+            );
 
             historyItems.add(mockExamRoomMapper.toHistoryItemResponse(
                     attempt,
+                    attemptTag,
                     listeningScore,
                     readingScore,
+                    totalScore,
                     corrects.total,
                     totals.total,
-                    attemptAim
+                    isAimAchieved,
+                    canViewReview
             ));
         }
 
@@ -434,7 +448,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
             }
         }
 
-        return mockExamReportMapper.toReportResponse(
+        return mockExamReportAnalysisService.buildReportResponse(
                 mockAttempt,
                 afterPartResults,
                 mockAnswers,
@@ -485,7 +499,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
             TargetProfile targetProfile = resolveEffectiveTargetProfile(userId, attempt);
             Integer targetScore = targetProfile != null ? targetProfile.getTargetTotalScore() : null;
             int totalToeicScore = calculateTotalToeicScore(orderedQuestions, detailedQuestionMap, answerByQuestionId);
-            if (!MockExamReportMapper.isReviewUnlocked(EExamTag.OUTPUT, totalToeicScore, targetScore)) {
+            if (!mockExamReportAnalysisService.isReviewUnlocked(EExamTag.OUTPUT, totalToeicScore, targetScore)) {
                 throw new BaseException(
                         ErrorCode.MOCK_EXAM_REVIEW_LOCKED,
                         String.format(
@@ -743,10 +757,10 @@ public class UserMockExamServiceImpl implements UserMockExamService {
         diagnosticAttemptRepo.save(attempt);
 
         Map<Integer, ToeicScoreConversion> conversionMap = loadToeicConversionMap();
-        int listeningScore = mockExamReportMapper.resolveSectionToeicScore(
+        int listeningScore = toeicScoreCalculator.resolveSectionScore(
                 listeningCorrect, listeningTotal, true, conversionMap
         );
-        int readingScore = mockExamReportMapper.resolveSectionToeicScore(
+        int readingScore = toeicScoreCalculator.resolveSectionScore(
                 readingCorrect, readingTotal, false, conversionMap
         );
         int totalCorrect = listeningCorrect + readingCorrect;
@@ -754,9 +768,10 @@ public class UserMockExamServiceImpl implements UserMockExamService {
         Integer targetScore = targetProfile != null ? targetProfile.getTargetTotalScore() : null;
 
         log.info("[UC17] Hoàn tất chấm điểm bài thi thử attemptId={}, userId={}, tag={}, score={}/990",
-                attempt.getId(), attempt.getUser().getId(), test.getExamTag(), listeningScore + readingScore);
+                attempt.getId(), attempt.getUser().getId(), test.getExamTag(),
+                toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore));
 
-        return mockExamReportMapper.toSubmitResponse(
+        return mockExamReportAnalysisService.buildSubmitResponse(
                 attempt,
                 test,
                 listeningScore,
@@ -927,13 +942,13 @@ public class UserMockExamServiceImpl implements UserMockExamService {
         }
 
         Map<Integer, ToeicScoreConversion> conversionMap = loadToeicConversionMap();
-        int listeningScore = mockExamReportMapper.resolveSectionToeicScore(
+        int listeningScore = toeicScoreCalculator.resolveSectionScore(
                 listeningCorrect, listeningTotal, true, conversionMap
         );
-        int readingScore = mockExamReportMapper.resolveSectionToeicScore(
+        int readingScore = toeicScoreCalculator.resolveSectionScore(
                 readingCorrect, readingTotal, false, conversionMap
         );
-        return listeningScore + readingScore;
+        return toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
     }
 
     private Map<Integer, ToeicScoreConversion> loadToeicConversionMap() {

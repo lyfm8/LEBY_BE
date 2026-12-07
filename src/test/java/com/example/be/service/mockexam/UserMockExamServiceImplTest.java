@@ -51,7 +51,9 @@ import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.exam.util.QuestionBatchLoader;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
+import com.example.be.service.mockexam.implement.MockExamReportAnalysisServiceImpl;
 import com.example.be.service.mockexam.implement.UserMockExamServiceImpl;
+import com.example.be.service.mockexam.service.MockExamReportAnalysisService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -100,12 +102,13 @@ class UserMockExamServiceImplTest {
     @Mock private QuestionBatchLoader questionBatchLoader;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+    @Spy private ToeicScoreCalculator toeicScoreCalculator = new ToeicScoreCalculator();
     @Spy private ExamQuestionMapper examQuestionMapper = new ExamQuestionMapper(objectMapper);
     @Spy private DiagnosticRoomMapper diagnosticRoomMapper = new DiagnosticRoomMapper(examQuestionMapper);
     @Spy private DiagnosticReviewMapper diagnosticReviewMapper = new DiagnosticReviewMapper(diagnosticRoomMapper, examQuestionMapper);
     @Spy private MockExamRoomMapper mockExamRoomMapper = new MockExamRoomMapper(diagnosticRoomMapper, diagnosticReviewMapper, examQuestionMapper);
-    @Spy private MockExamReportMapper mockExamReportMapper =
-            new MockExamReportMapper(examQuestionMapper, new ToeicScoreCalculator());
+    @Spy private MockExamReportAnalysisService mockExamReportAnalysisService =
+            new MockExamReportAnalysisServiceImpl(examQuestionMapper, toeicScoreCalculator, new MockExamReportMapper());
 
     @InjectMocks
     private UserMockExamServiceImpl service;
