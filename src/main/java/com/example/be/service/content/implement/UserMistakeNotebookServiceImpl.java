@@ -17,7 +17,6 @@ import com.example.be.entity.ability.Ability;
 import com.example.be.entity.question.Question;
 import com.example.be.entity.question.QuestionAbility;
 import com.example.be.entity.setting.ToeicScoreConversion;
-import com.example.be.enums.ability.ESection;
 import com.example.be.enums.content.EMistakeSourceType;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.EExamTag;
@@ -33,6 +32,7 @@ import com.example.be.service.content.service.UserMistakeNotebookService;
 import com.example.be.service.exam.util.QuestionBatchLoader;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.service.mockexam.service.MockExamReportAnalysisService;
+import com.example.be.service.part.util.ToeicPartResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -69,7 +69,6 @@ public class UserMistakeNotebookServiceImpl implements UserMistakeNotebookServic
             EAttemptStatus.SUBMITTED,
             EAttemptStatus.TIMED_OUT
     );
-    private static final int LISTENING_PART_MAX = 4;
     private static final int DEFAULT_PAGE_SIZE = 10;
     private static final int MAX_PAGE_SIZE = 50;
     private static final int DEFAULT_RETRY_LIMIT = 20;
@@ -464,7 +463,7 @@ public class UserMistakeNotebookServiceImpl implements UserMistakeNotebookServic
                         attemptId,
                         ignored -> new OutputAttemptSectionCounter()
                 );
-                if (isListeningSection(sectionObj, partName, partId)) {
+                if (ToeicPartResolver.isListeningSection(sectionObj, partName, partId)) {
                     counter.listeningTotal += total;
                     counter.listeningCorrect += correct;
                 } else {
@@ -474,7 +473,9 @@ public class UserMistakeNotebookServiceImpl implements UserMistakeNotebookServic
             }
         }
 
-        Map<Integer, ToeicScoreConversion> conversionMap = loadToeicScoreConversionMap();
+        Map<Integer, ToeicScoreConversion> conversionMap = ToeicScoreCalculator.toConversionMap(
+                toeicScoreConversionRepository.findAll()
+        );
         Set<Long> unlockedIds = new HashSet<>();
 
         for (Map.Entry<Long, Integer> entry : outputAttemptTargetScores.entrySet()) {
@@ -502,38 +503,6 @@ public class UserMistakeNotebookServiceImpl implements UserMistakeNotebookServic
             }
         }
         return unlockedIds;
-    }
-
-    /**
-     * Phân loại kỹ năng Nghe (LISTENING) hay Đọc (READING) ưu tiên theo cột {@code parts.sections},
-     * dự phòng phân tích tên Part nếu dữ liệu section bị thiếu.
-     */
-    private boolean isListeningSection(Object sectionObj, String partName, Long partId) {
-        if (sectionObj instanceof ESection section) {
-            return section == ESection.LISTENING;
-        }
-        if (sectionObj != null) {
-            return "LISTENING".equalsIgnoreCase(sectionObj.toString());
-        }
-        if (partName != null && !partName.isBlank()) {
-            return partName.contains("1") || partName.contains("2")
-                    || partName.contains("3") || partName.contains("4");
-        }
-        return partId != null && partId <= LISTENING_PART_MAX;
-    }
-
-    private Map<Integer, ToeicScoreConversion> loadToeicScoreConversionMap() {
-        List<ToeicScoreConversion> rows = toeicScoreConversionRepository.findAll();
-        if (rows == null || rows.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        return rows.stream()
-                .filter(row -> row != null && row.getCorrectCount() != null)
-                .collect(Collectors.toMap(
-                        ToeicScoreConversion::getCorrectCount,
-                        row -> row,
-                        (first, second) -> first
-                ));
     }
 
     /**

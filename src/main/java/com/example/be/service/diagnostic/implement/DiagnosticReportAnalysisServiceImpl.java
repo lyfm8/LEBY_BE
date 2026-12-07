@@ -23,6 +23,7 @@ import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
 import com.example.be.service.diagnostic.service.DiagnosticReportAnalysisService;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
+import com.example.be.service.part.util.ToeicPartResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -32,8 +33,6 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -47,11 +46,9 @@ import java.util.stream.Collectors;
 public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnalysisService {
 
     private static final int MAX_PART_SCORE_PERCENT = 100;
-    private static final int LISTENING_PART_MAX = 4;
     private static final int TOTAL_TOEIC_PARTS = 7;
     private static final float DEFAULT_CONFIRM_CUTOFF = 50.0f;
     private static final float DEFAULT_STABLE_CUTOFF = 75.0f;
-    private static final Pattern PART_NUMBER_PATTERN = Pattern.compile("Part\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
 
     private final ToeicScoreCalculator toeicScoreCalculator;
     private final DiagnosticResultMapper diagnosticResultMapper;
@@ -97,7 +94,7 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
         List<PartDiagnosticResult> sortedPartResults = new ArrayList<>(
                 partResults != null ? partResults : Collections.emptyList()
         );
-        sortedPartResults.sort(Comparator.comparingInt(pr -> resolvePartNumber(pr.getPart())));
+        sortedPartResults.sort(Comparator.comparingInt(pr -> ToeicPartResolver.resolvePartNumber(pr.getPart())));
 
         List<PartResultDetailResponse> partDetailResponses = new ArrayList<>();
         List<AbilityRadarResponse> radarResponses = new ArrayList<>();
@@ -108,7 +105,7 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
 
         for (PartDiagnosticResult pr : sortedPartResults) {
             Part part = pr.getPart();
-            int partNo = resolvePartNumber(part);
+            int partNo = ToeicPartResolver.resolvePartNumber(part);
             String partName = part != null && part.getName() != null ? part.getName() : "Part " + partNo;
             Long partId = part != null ? part.getId() : (long) partNo;
 
@@ -271,8 +268,8 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
             if (q == null) {
                 continue;
             }
-            int partNo = resolvePartNumber(q.getPart());
-            boolean isListening = partNo >= 1 && partNo <= LISTENING_PART_MAX;
+            int partNo = ToeicPartResolver.resolvePartNumber(q.getPart());
+            boolean isListening = ToeicPartResolver.isListeningPart(partNo);
             boolean correct = isQuestionCorrect(q, answerByQuestionId);
 
             if (isListening) {
@@ -450,23 +447,6 @@ public class DiagnosticReportAnalysisServiceImpl implements DiagnosticReportAnal
         }
         DiagnosticAnswer ans = answerByQuestionId.get(q.getId());
         return ans != null && Boolean.TRUE.equals(ans.getIsCorrect());
-    }
-
-    private int resolvePartNumber(Part part) {
-        if (part == null) {
-            return 1;
-        }
-        if (part.getName() != null) {
-            Matcher matcher = PART_NUMBER_PATTERN.matcher(part.getName());
-            if (matcher.find()) {
-                try {
-                    return Integer.parseInt(matcher.group(1));
-                } catch (NumberFormatException ignored) {
-                    // Fallback về ID bên dưới
-                }
-            }
-        }
-        return part.getId() != null ? part.getId().intValue() : 1;
     }
 
     private static class AbilityBucket {

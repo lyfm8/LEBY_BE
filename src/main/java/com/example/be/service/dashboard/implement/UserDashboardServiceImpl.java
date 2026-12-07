@@ -26,7 +26,6 @@ import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.content.ELessonStatus;
 import com.example.be.enums.content.ELessonType;
 import com.example.be.enums.content.EModuleStatus;
-import com.example.be.enums.ability.ESection;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
@@ -45,6 +44,7 @@ import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.dashboard.service.UserDashboardService;
+import com.example.be.service.part.util.ToeicPartResolver;
 import com.example.be.service.setting.util.ModuleThresholdResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -372,7 +372,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
         int answeredReading = 0;
 
         for (Object[] row : answerStats) {
-            boolean isListening = isListeningSection(row[1], row[2]);
+            boolean isListening = ToeicPartResolver.isListeningSection(row[1], row[2]);
             boolean isCorrect = Boolean.TRUE.equals(row[3]);
             if (isListening) {
                 answeredListening++;
@@ -394,7 +394,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
                     .countQuestionsByTestIdsAndSection(List.of(attempt.getDiagnosticTest().getId()));
             for (Object[] row : testQuestionStats) {
                 int count = row[3] != null ? ((Number) row[3]).intValue() : 0;
-                if (isListeningSection(row[1], row[2])) {
+                if (ToeicPartResolver.isListeningSection(row[1], row[2])) {
                     listeningTotal += count;
                 } else {
                     readingTotal += count;
@@ -978,20 +978,6 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     private boolean isCompletedAttempt(DiagnosticAttempt attempt) {
         return attempt.getStatus() == EAttemptStatus.SUBMITTED
                 || attempt.getStatus() == EAttemptStatus.TIMED_OUT;
-    }
-
-    private boolean isListeningSection(Object sectionObj, Object partNameObj) {
-        if (sectionObj instanceof ESection section) {
-            return section == ESection.LISTENING;
-        }
-        if (sectionObj != null && "LISTENING".equalsIgnoreCase(sectionObj.toString())) {
-            return true;
-        }
-        if (partNameObj != null) {
-            String name = partNameObj.toString();
-            return name.contains("1") || name.contains("2") || name.contains("3") || name.contains("4");
-        }
-        return false;
     }
 
     private LocalDateTime resolveLessonActivityTime(LessonProgress lp) {

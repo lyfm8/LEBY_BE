@@ -14,7 +14,6 @@ import com.example.be.dto.response.mockexam.MockExamRoomResponse;
 import com.example.be.dto.response.mockexam.MockExamSubmitResponse;
 import com.example.be.entity.content.LearningPath;
 import com.example.be.entity.content.LearningPathItem;
-import com.example.be.entity.content.Part;
 import com.example.be.entity.diagnostic.DiagnosticAnswer;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.DiagnosticTest;
@@ -52,10 +51,12 @@ import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.content.util.LearningPathAccessResolver;
+import com.example.be.service.exam.util.ExamAnswerJsonFormatter;
 import com.example.be.service.exam.util.QuestionBatchLoader;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.service.mockexam.service.MockExamReportAnalysisService;
 import com.example.be.service.mockexam.service.UserMockExamService;
+import com.example.be.service.part.util.ToeicPartResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -84,7 +85,6 @@ import java.util.stream.Collectors;
 public class UserMockExamServiceImpl implements UserMockExamService {
 
     private static final int DEFAULT_MOCK_DURATION_MINUTES = 120;
-    private static final int LISTENING_PART_MAX = 4;
     private static final long SECONDS_PER_MINUTE = 60L;
     private static final String OUTPUT_LOCKED_REASON =
             "Bạn chưa hoàn thành xong lộ trình học nên chưa thể truy cập đề thi đầu ra";
@@ -364,7 +364,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
             DiagnosticAnswer answer = existingByQuestionId.getOrDefault(question.getId(), new DiagnosticAnswer());
             answer.setDiagnosticAttempt(attempt);
             answer.setQuestion(question);
-            answer.setUserAnswer(buildUserAnswerJson(normalizedOption));
+            answer.setUserAnswer(ExamAnswerJsonFormatter.toSelectedAnswerJson(normalizedOption));
             answer.setIsCorrect(isCorrect);
             answer.setIsFlagged(Boolean.TRUE.equals(item.getIsFlagged()));
             toSave.add(answer);
@@ -667,13 +667,13 @@ public class UserMockExamServiceImpl implements UserMockExamService {
 
             answer.setDiagnosticAttempt(attempt);
             answer.setQuestion(question);
-            answer.setUserAnswer(buildUserAnswerJson(selectedKey));
+            answer.setUserAnswer(ExamAnswerJsonFormatter.toSelectedAnswerJson(selectedKey));
             answer.setIsCorrect(isCorrect);
             answer.setIsFlagged(isFlagged);
             answersToSave.add(answer);
 
             int partNo = examQuestionMapper.resolvePartNumber(question.getPart());
-            if (partNo <= 4) {
+            if (ToeicPartResolver.isListeningPart(partNo)) {
                 listeningTotal++;
                 if (isCorrect) {
                     listeningCorrect++;
@@ -855,7 +855,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
 
             SectionCounts counts = map.computeIfAbsent(testId, k -> new SectionCounts());
             counts.total += count;
-            if (isListeningSection(section, partName)) {
+            if (ToeicPartResolver.isListeningSection(section, partName)) {
                 counts.listening += count;
             } else {
                 counts.reading += count;
@@ -884,7 +884,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
 
             SectionCounts counts = map.computeIfAbsent(attemptId, k -> new SectionCounts());
             counts.total++;
-            if (isListeningSection(section, partName)) {
+            if (ToeicPartResolver.isListeningSection(section, partName)) {
                 counts.listening++;
             } else {
                 counts.reading++;
@@ -912,7 +912,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
             DiagnosticAnswer answer = answerByQuestionId.get(question.getId());
             boolean isCorrect = answer != null && Boolean.TRUE.equals(answer.getIsCorrect());
 
-            if (partNo <= LISTENING_PART_MAX) {
+            if (ToeicPartResolver.isListeningPart(partNo)) {
                 listeningTotal++;
                 if (isCorrect) {
                     listeningCorrect++;
@@ -936,20 +936,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
     }
 
     private Map<Integer, ToeicScoreConversion> loadToeicConversionMap() {
-        return toeicScoreConversionRepo.findAll().stream()
-                .collect(Collectors.toMap(ToeicScoreConversion::getCorrectCount, c -> c, (a, b) -> a));
-    }
-
-    private boolean isListeningSection(ESection section, String partName) {
-        if (section != null) {
-            return section == ESection.LISTENING;
-        }
-        if (partName != null) {
-            Part fakePart = new Part();
-            fakePart.setName(partName);
-            return examQuestionMapper.resolvePartNumber(fakePart) <= 4;
-        }
-        return true;
+        return ToeicScoreCalculator.toConversionMap(toeicScoreConversionRepo.findAll());
     }
 
     private int resolveTotalDurationSeconds(DiagnosticTest test) {
@@ -968,13 +955,6 @@ public class UserMockExamServiceImpl implements UserMockExamService {
                 ? Math.max(0L, ChronoUnit.SECONDS.between(attempt.getStartedAt(), LocalDateTime.now()))
                 : 0L;
         return Math.max(0L, totalAllowed - elapsed);
-    }
-
-    private String buildUserAnswerJson(String normalizedOption) {
-        if (normalizedOption == null) {
-            return null;
-        }
-        return "{\"selected\":\"" + normalizedOption + "\"}";
     }
 
     private static class SectionCounts {

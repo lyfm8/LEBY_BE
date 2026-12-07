@@ -23,14 +23,13 @@ import com.example.be.enums.ability.ESection;
 import com.example.be.enums.diagnostic.EPartDirective;
 import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.diagnostic.ETestType;
+import com.example.be.service.part.util.ToeicPartResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Mapper Component chuyên biệt chuyển đổi Entity sang DTO cho màn hình Dashboard học tập cá nhân (UC08).
@@ -42,7 +41,6 @@ import java.util.regex.Pattern;
 public class UserDashboardMapper {
 
     private static final int MAX_PERCENT = 100;
-    private static final Pattern PART_NUMBER_PATTERN = Pattern.compile("Part\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
 
     private final AdminDashboardMapper adminDashboardMapper;
 
@@ -353,20 +351,7 @@ public class UserDashboardMapper {
      * @return Số thứ tự Part từ 1 đến 7
      */
     public int resolvePartNumber(Part part) {
-        if (part == null) {
-            return 1;
-        }
-        if (part.getName() != null) {
-            Matcher matcher = PART_NUMBER_PATTERN.matcher(part.getName());
-            if (matcher.find()) {
-                try {
-                    return Integer.parseInt(matcher.group(1));
-                } catch (NumberFormatException ignored) {
-                    // Fallback về ID bên dưới nếu không chuyển được sang số nguyên
-                }
-            }
-        }
-        return part.getId() != null ? part.getId().intValue() : 1;
+        return ToeicPartResolver.resolvePartNumber(part);
     }
 
     /**

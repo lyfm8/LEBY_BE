@@ -37,6 +37,7 @@ import com.example.be.repository.setting.ModuleTargetThresholdRepository;
 import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.auth.service.MailService;
+import com.example.be.service.part.util.ToeicPartResolver;
 import com.example.be.service.user.service.UserService;
 import com.example.be.service.user.util.UserExcelExporter;
 import lombok.RequiredArgsConstructor;
@@ -58,8 +59,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -76,12 +75,10 @@ public class UserServiceImpl implements UserService {
     private static final String BR11_SELF_LOCK_MESSAGE =
             "Quy tắc an toàn hệ thống (BR11): Quản trị viên không thể tự khóa tài khoản của chính mình!";
     private static final int GENERATED_PASSWORD_LENGTH = 10;
-    private static final int LISTENING_PART_MAX_NO = 4;
     private static final String UPPERCASE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final String LOWERCASE_CHARS = "abcdefghijkmnopqrstuvwxyz";
     private static final String DIGIT_CHARS = "23456789";
     private static final String ALL_PASSWORD_CHARS = UPPERCASE_CHARS + LOWERCASE_CHARS + DIGIT_CHARS;
-    private static final Pattern PART_NUMBER_PATTERN = Pattern.compile("Part\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final UserRepository userRepository;
@@ -370,7 +367,7 @@ public class UserServiceImpl implements UserService {
 
                 SectionCounts counts = testCountsByTestId.computeIfAbsent(testId, k -> new SectionCounts());
                 counts.total += count;
-                if (isListeningPart(section, partName)) {
+                if (ToeicPartResolver.isListeningSection(section, partName)) {
                     counts.listening += count;
                 } else {
                     counts.reading += count;
@@ -392,7 +389,7 @@ public class UserServiceImpl implements UserService {
 
             SectionCounts counts = correctCountsByAttemptId.computeIfAbsent(attemptId, k -> new SectionCounts());
             counts.total++;
-            if (isListeningPart(section, partName)) {
+            if (ToeicPartResolver.isListeningSection(section, partName)) {
                 counts.listening++;
             } else {
                 counts.reading++;
@@ -578,23 +575,6 @@ public class UserServiceImpl implements UserService {
             result.add(userMapper.toModuleTestHistoryItem(attempt, passScore));
         }
         return result;
-    }
-
-    private boolean isListeningPart(ESection section, String partName) {
-        if (section != null) {
-            return section == ESection.LISTENING;
-        }
-        if (partName != null) {
-            Matcher matcher = PART_NUMBER_PATTERN.matcher(partName);
-            if (matcher.find()) {
-                try {
-                    return Integer.parseInt(matcher.group(1)) <= LISTENING_PART_MAX_NO;
-                } catch (NumberFormatException ignored) {
-                    return false;
-                }
-            }
-        }
-        return false;
     }
 
     private String generateSecureRandomPassword() {

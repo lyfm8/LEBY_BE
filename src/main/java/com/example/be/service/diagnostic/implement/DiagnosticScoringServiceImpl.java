@@ -52,6 +52,7 @@ import com.example.be.repository.user.UserRepository;
 import com.example.be.service.content.AdaptivePathGeneratorService;
 import com.example.be.service.diagnostic.service.DiagnosticReportAnalysisService;
 import com.example.be.service.diagnostic.service.DiagnosticScoringService;
+import com.example.be.service.exam.util.ExamAnswerJsonFormatter;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -263,7 +264,7 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
             }
             answer.setDiagnosticAttempt(attempt);
             answer.setQuestion(question);
-            answer.setUserAnswer(buildUserAnswerJson(normalizedOption));
+            answer.setUserAnswer(ExamAnswerJsonFormatter.toSelectedAnswerJson(normalizedOption));
             answer.setIsCorrect(isCorrect);
             answer.setIsFlagged(Boolean.TRUE.equals(item.getIsFlagged()));
             stagedByQuestionId.put(question.getId(), answer);
@@ -867,13 +868,6 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
                         ans -> ans,
                         (first, second) -> first
                 ));
-    }
-
-    private String buildUserAnswerJson(String normalizedOption) {
-        if (normalizedOption == null) {
-            return null;
-        }
-        return "{\"selected\":\"" + normalizedOption + "\"}";
     }
 
     /**

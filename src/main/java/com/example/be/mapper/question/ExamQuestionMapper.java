@@ -8,6 +8,7 @@ import com.example.be.entity.question.Question;
 import com.example.be.entity.question.QuestionMedia;
 import com.example.be.enums.ability.ESection;
 import com.example.be.enums.media.EMediaKind;
+import com.example.be.service.part.util.ToeicPartResolver;
 import com.example.be.service.question.util.MediaKindResolver;
 import lombok.Builder;
 import lombok.Getter;
@@ -23,7 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -35,10 +35,8 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class ExamQuestionMapper {
 
-    private static final Pattern PART_NUMBER_PATTERN = Pattern.compile("Part\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern OPTION_LABEL_PREFIX_PATTERN = Pattern.compile("^\\([A-Da-d]\\)\\s*");
     private static final int PART_READING_PASSAGE_START = 6;
-    private static final int DEFAULT_PART_NO = 1;
 
     private final ObjectMapper objectMapper;
 
@@ -248,20 +246,7 @@ public class ExamQuestionMapper {
      * Suy luận số thứ tự Part (1..7) từ tên Part hoặc ID của Part.
      */
     public int resolvePartNumber(Part part) {
-        if (part == null) {
-            return DEFAULT_PART_NO;
-        }
-        if (part.getName() != null) {
-            Matcher matcher = PART_NUMBER_PATTERN.matcher(part.getName());
-            if (matcher.find()) {
-                try {
-                    return Integer.parseInt(matcher.group(1));
-                } catch (NumberFormatException ignored) {
-                    // Fallback về ID bên dưới
-                }
-            }
-        }
-        return part.getId() != null ? part.getId().intValue() : DEFAULT_PART_NO;
+        return ToeicPartResolver.resolvePartNumber(part);
     }
 
     /**
@@ -274,7 +259,7 @@ public class ExamQuestionMapper {
         if (part != null && part.getSections() != null) {
             return part.getSections();
         }
-        return partNo <= 4 ? ESection.LISTENING : ESection.READING;
+        return ToeicPartResolver.isListeningPart(partNo) ? ESection.LISTENING : ESection.READING;
     }
 
     /**

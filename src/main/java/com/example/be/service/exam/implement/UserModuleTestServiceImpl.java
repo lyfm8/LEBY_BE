@@ -38,6 +38,7 @@ import com.example.be.repository.question.QuestionRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.exam.service.UserModuleTestService;
+import com.example.be.service.exam.util.ExamAnswerJsonFormatter;
 import com.example.be.service.exam.util.QuestionBatchLoader;
 import com.example.be.service.setting.util.ModuleThresholdResolver;
 import lombok.RequiredArgsConstructor;
@@ -258,7 +259,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
             if (snap.getModuleTestQuestionId() != null) {
                 answer.setModuleTestQuestion(moduleTestQuestionRepository.getReferenceById(snap.getModuleTestQuestionId()));
             }
-            answer.setUserAnswer(buildUserAnswerJson(originalSelected));
+            answer.setUserAnswer(ExamAnswerJsonFormatter.toSelectedAnswerJson(originalSelected));
             answer.setIsCorrect(isCorrect);
             answer.setIsFlagged(Boolean.TRUE.equals(item.getIsFlagged()));
             toSave.add(answer);
@@ -697,7 +698,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
             if (snap.getModuleTestQuestionId() != null) {
                 answer.setModuleTestQuestion(moduleTestQuestionRepository.getReferenceById(snap.getModuleTestQuestionId()));
             }
-            answer.setUserAnswer(buildUserAnswerJson(originalSelectedKey));
+            answer.setUserAnswer(ExamAnswerJsonFormatter.toSelectedAnswerJson(originalSelectedKey));
             answer.setIsCorrect(isCorrect);
             answer.setIsFlagged(isFlagged);
             answersToSave.add(answer);
@@ -894,13 +895,6 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
         } catch (Exception e) {
             throw new BaseException(ErrorCode.BAD_REQUEST, "Không thể khởi tạo dữ liệu đề thi vượt ải");
         }
-    }
-
-    private String buildUserAnswerJson(String originalSelectedKey) {
-        if (originalSelectedKey == null) {
-            return null;
-        }
-        return "{\"selected\":\"" + originalSelectedKey + "\"}";
     }
 
     private record RawSelectedQuestion(Question question, Long moduleTestQuestionId) {
