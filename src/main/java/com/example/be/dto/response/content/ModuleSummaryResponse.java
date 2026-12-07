@@ -24,6 +24,7 @@ public class ModuleSummaryResponse {
     private EModuleStatus status;
     private Integer defaultPassScore;
     private Integer requiredCompletionRate;
+    private String descriptions;
     private Long partId;
     private String partName;
     private List<Long> abilityIds;

@@ -116,6 +116,7 @@ public class ModuleMapper {
                 .status(module.getStatus())
                 .defaultPassScore(module.getDefaultPassScore())
                 .requiredCompletionRate(module.getRequiredCompletionRate())
+                .descriptions(module.getDescriptions())
                 .partId(module.getPart() != null ? module.getPart().getId() : null)
                 .partName(module.getPart() != null ? module.getPart().getName() : null)
                 .abilityIds(abilityIds)

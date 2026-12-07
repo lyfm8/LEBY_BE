@@ -34,6 +34,7 @@ class ModuleMapperTest {
         module.setId(1L);
         module.setTitle("Part 1 Core");
         module.setStatus(EModuleStatus.PUBLISHED);
+        module.setDescriptions("Mô tả mục tiêu học tập cho Part 1");
 
         Lesson videoWithUrl = new Lesson();
         videoWithUrl.setId(10L);
@@ -61,6 +62,7 @@ class ModuleMapperTest {
         ModuleSummaryResponse summary = moduleMapper.toSummaryResponse(module, lessons);
         ModuleDetailResponse detail = moduleMapper.toDetailResponse(module, lessons.size());
 
+        assertThat(summary.getDescriptions()).isEqualTo("Mô tả mục tiêu học tập cho Part 1");
         assertThat(summary.getTotalVideoLessons()).isEqualTo(2);
         assertThat(summary.getTotalPracticeLessons()).isEqualTo(1);
         assertThat(detail.getTotalVideoLessons()).isEqualTo(2);
