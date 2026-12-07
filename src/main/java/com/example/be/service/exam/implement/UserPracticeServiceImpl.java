@@ -11,9 +11,9 @@ import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.exam.PracticeRoomMapper;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.question.PracticeQuestionRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.exam.service.UserPracticeService;
 import com.example.be.service.exam.util.QuestionBatchLoader;
-import com.example.be.service.exam.util.UserExamAccessHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,7 +37,7 @@ public class UserPracticeServiceImpl implements UserPracticeService {
     private final LessonRepository lessonRepository;
     private final PracticeQuestionRepository practiceQuestionRepository;
     private final QuestionBatchLoader questionBatchLoader;
-    private final UserExamAccessHelper userExamAccessHelper;
+    private final LearningPathAccessResolver learningPathAccessResolver;
     private final PracticeRoomMapper practiceRoomMapper;
 
     @Override
@@ -55,7 +55,7 @@ public class UserPracticeServiceImpl implements UserPracticeService {
         }
 
         // Bước 2: Kiểm tra quyền truy cập mô-đun (chặn LOCKED theo BR10 nếu trong lộ trình; mở Học tự do nếu PUBLISHED ngoài lộ trình)
-        userExamAccessHelper.requireAccessibleModuleForStudy(userId, lesson.getModule());
+        learningPathAccessResolver.requireAccessibleModuleForStudy(userId, lesson.getModule());
 
         // Bước 3: Nạp danh sách câu hỏi thực hành theo thứ tự orderNo tăng dần
         List<PracticeQuestion> practiceQuestions = practiceQuestionRepository

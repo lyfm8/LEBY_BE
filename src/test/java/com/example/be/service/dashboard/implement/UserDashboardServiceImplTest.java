@@ -28,7 +28,9 @@ import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.enums.user.ERole;
 import com.example.be.mapper.dashboard.AdminDashboardMapper;
 import com.example.be.mapper.dashboard.UserDashboardMapper;
+import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
+import com.example.be.service.setting.util.ModuleThresholdResolver;
 import com.example.be.repository.content.LearningPathItemRepository;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonProgressRepository;
@@ -98,10 +100,14 @@ class UserDashboardServiceImplTest {
         AdminDashboardMapper adminDashboardMapper = new AdminDashboardMapper();
         UserDashboardMapper userDashboardMapper = new UserDashboardMapper(adminDashboardMapper);
         ToeicScoreCalculator toeicScoreCalculator = new ToeicScoreCalculator();
+        LearningPathAccessResolver learningPathAccessResolver = new LearningPathAccessResolver(
+                learningPathRepository,
+                learningPathItemRepository
+        );
+        ModuleThresholdResolver moduleThresholdResolver = new ModuleThresholdResolver(null);
 
         service = new UserDashboardServiceImpl(
                 userRepository,
-                learningPathRepository,
                 learningPathItemRepository,
                 lessonRepository,
                 lessonProgressRepository,
@@ -111,6 +117,8 @@ class UserDashboardServiceImplTest {
                 diagnosticAnswerRepository,
                 diagnosticTestQuestionRepository,
                 toeicScoreConversionRepository,
+                learningPathAccessResolver,
+                moduleThresholdResolver,
                 toeicScoreCalculator,
                 userDashboardMapper
         );

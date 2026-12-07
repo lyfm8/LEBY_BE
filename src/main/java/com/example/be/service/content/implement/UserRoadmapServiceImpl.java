@@ -11,7 +11,6 @@ import com.example.be.entity.content.Lesson;
 import com.example.be.entity.content.LessonProgress;
 import com.example.be.entity.content.Module;
 import com.example.be.entity.content.ModuleTestAttempt;
-import com.example.be.entity.setting.ModuleTargetThreshold;
 import com.example.be.entity.user.TargetProfile;
 import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.content.ELessonStatus;
@@ -22,14 +21,14 @@ import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.content.UserRoadmapMapper;
 import com.example.be.repository.content.LearningPathItemRepository;
-import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonProgressRepository;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.content.ModuleRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
 import com.example.be.repository.question.ModuleTestQuestionRepository;
-import com.example.be.repository.setting.ModuleTargetThresholdRepository;
 import com.example.be.service.content.service.UserRoadmapService;
+import com.example.be.service.content.util.LearningPathAccessResolver;
+import com.example.be.service.setting.util.ModuleThresholdResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -58,25 +57,18 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class UserRoadmapServiceImpl implements UserRoadmapService {
 
-    private static final List<ELearningPathStatus> CURRENT_PATH_STATUSES = List.of(
-            ELearningPathStatus.ACTIVE,
-            ELearningPathStatus.COMPLETED
-    );
-
     private static final int FULL_PROGRESS_PERCENT = 100;
-    private static final int FALLBACK_REQUIRED_COMPLETION_RATE = 80;
-    private static final int FALLBACK_PASS_SCORE = 65;
     private static final int FALLBACK_TEST_DURATION_MINUTES = 25;
     private static final int FALLBACK_TEST_QUESTION_COUNT = 25;
 
-    private final LearningPathRepository learningPathRepository;
     private final LearningPathItemRepository learningPathItemRepository;
     private final LessonRepository lessonRepository;
     private final LessonProgressRepository lessonProgressRepository;
     private final ModuleRepository moduleRepository;
-    private final ModuleTargetThresholdRepository moduleTargetThresholdRepository;
     private final ModuleTestQuestionRepository moduleTestQuestionRepository;
     private final ModuleTestAttemptRepository moduleTestAttemptRepository;
+    private final LearningPathAccessResolver learningPathAccessResolver;
+    private final ModuleThresholdResolver moduleThresholdResolver;
     private final UserRoadmapMapper userRoadmapMapper;
 
     /**
@@ -89,7 +81,7 @@ public class UserRoadmapServiceImpl implements UserRoadmapService {
     @Transactional(readOnly = true)
     public RoadmapResponse getCurrentUserRoadmap(Long userId) {
         // Bước 1: Tìm lộ trình hiện hành (ưu tiên ACTIVE, fallback sang COMPLETED mới nhất để hỗ trợ UC09 Luồng 4a)
-        Optional<LearningPath> currentPathOpt = resolveCurrentLearningPath(userId);
+        Optional<LearningPath> currentPathOpt = learningPathAccessResolver.findCurrentLearningPath(userId);
         if (currentPathOpt.isEmpty()) {
             log.info("[UC09] Học viên userId={} chưa có lộ trình học tập hiện hành", userId);
             return null;
@@ -170,11 +162,7 @@ public class UserRoadmapServiceImpl implements UserRoadmapService {
     @Transactional(readOnly = true)
     public UserModuleDetailResponse getModuleDetailForUser(Long userId, Long moduleId) {
         // Bước 1: Kiểm tra học viên đã có lộ trình học hiện hành hay chưa
-        LearningPath learningPath = resolveCurrentLearningPath(userId)
-                .orElseThrow(() -> new BaseException(
-                        ErrorCode.DIAGNOSTIC_NOT_COMPLETED,
-                        "Bạn cần hoàn thành bài kiểm tra chẩn đoán trước khi truy cập nội dung học tập"
-                ));
+        LearningPath learningPath = learningPathAccessResolver.requireCurrentLearningPath(userId);
 
         // Bước 2: Tìm chặng học tương ứng với moduleId trong lộ trình của chính userId (chống IDOR)
         Optional<LearningPathItem> pathItemOpt = learningPathItemRepository
@@ -236,7 +224,7 @@ public class UserRoadmapServiceImpl implements UserRoadmapService {
         }
 
         // Bước 7: Đọc động cấu hình bài thi vượt ải theo AIM (BR03, BR04, V4) và lịch sử thi vượt ải (UC10 Luồng 6b)
-        int requiredCompletionRate = resolveRequiredCompletionRate(module);
+        int requiredCompletionRate = moduleThresholdResolver.resolveRequiredCompletionRate(module);
         UserModuleTestInfoResponse moduleTestInfo = buildModuleTestInfo(
                 userId,
                 module,
@@ -298,7 +286,7 @@ public class UserRoadmapServiceImpl implements UserRoadmapService {
             lessonResponses.add(userRoadmapMapper.toUserModuleLessonResponse(lesson, questionCount, isCompleted, false));
         }
 
-        int requiredCompletionRate = resolveRequiredCompletionRate(module);
+        int requiredCompletionRate = moduleThresholdResolver.resolveRequiredCompletionRate(module);
         return userRoadmapMapper.toFreeStudyModuleDetailResponse(
                 module,
                 lessonResponses,
@@ -307,25 +295,6 @@ public class UserRoadmapServiceImpl implements UserRoadmapService {
                 completedLessons,
                 requiredCompletionRate
         );
-    }
-
-    /**
-     * Tìm lộ trình hiện hành của học viên: ưu tiên lộ trình đang ACTIVE,
-     * nếu không có ACTIVE thì lấy lộ trình COMPLETED mới nhất (hỗ trợ UC09 Luồng 4a và lộ trình đã hoàn tất 100%).
-     */
-    private Optional<LearningPath> resolveCurrentLearningPath(Long userId) {
-        List<LearningPath> candidates = learningPathRepository
-                .findByUserIdAndStatusInOrderByVersionDescCreatedAtDesc(userId, CURRENT_PATH_STATUSES);
-
-        if (candidates == null || candidates.isEmpty()) {
-            return Optional.empty();
-        }
-
-        // Ưu tiên tuyệt đối lộ trình đang học (ACTIVE); nếu không còn lộ trình ACTIVE thì lấy bản COMPLETED mới nhất
-        return candidates.stream()
-                .filter(path -> path.getStatus() == ELearningPathStatus.ACTIVE)
-                .findFirst()
-                .or(() -> Optional.of(candidates.get(0)));
     }
 
     /**
@@ -374,7 +343,7 @@ public class UserRoadmapServiceImpl implements UserRoadmapService {
                 : 0;
 
         // Đọc động điểm đỗ theo mốc AIM từ module_target_thresholds, fallback sang defaultPassScore của Module
-        int passScore = resolvePassScore(module, targetProfileId);
+        int passScore = moduleThresholdResolver.resolvePassScore(module, targetProfileId);
 
         // Đọc động thời lượng làm bài và số câu hỏi từ các cột cấu hình V4 của Module
         int durationMinutes = module.getTestDurationMinutes() != null && module.getTestDurationMinutes() > 0
@@ -442,20 +411,6 @@ public class UserRoadmapServiceImpl implements UserRoadmapService {
     }
 
     /**
-     * Đọc động điểm đỗ vượt ải theo AIM (BR04), tuyệt đối không hardcode.
-     */
-    private int resolvePassScore(Module module, Long targetProfileId) {
-        if (targetProfileId != null) {
-            Optional<ModuleTargetThreshold> customThreshold = moduleTargetThresholdRepository
-                    .findByModuleIdAndTargetProfileId(module.getId(), targetProfileId);
-            if (customThreshold.isPresent() && customThreshold.get().getPassScore() != null) {
-                return customThreshold.get().getPassScore();
-            }
-        }
-        return module.getDefaultPassScore() != null ? module.getDefaultPassScore() : FALLBACK_PASS_SCORE;
-    }
-
-    /**
      * Đọc động tổng số câu hỏi của bài thi vượt ải dựa trên chế độ cấu hình (V4 — UC A07).
      * - Chế độ RANDOM_BY_ABILITY: dùng testQuestionCount đã cấu hình trên Module.
      * - Chế độ MANUAL: đếm số câu thực tế trong module_test_questions (fallback sang testQuestionCount nếu chưa gán câu nào).
@@ -474,15 +429,6 @@ public class UserRoadmapServiceImpl implements UserRoadmapService {
         Map<Long, Integer> countMap = toCountMap(countRows);
         int manualCount = countMap.getOrDefault(module.getId(), 0);
         return manualCount > 0 ? manualCount : configuredCount;
-    }
-
-    /**
-     * Đọc động ngưỡng phần trăm bài giảng cần hoàn thành để mở khóa bài thi vượt ải (BR03).
-     */
-    private int resolveRequiredCompletionRate(Module module) {
-        return module.getRequiredCompletionRate() != null && module.getRequiredCompletionRate() > 0
-                ? module.getRequiredCompletionRate()
-                : FALLBACK_REQUIRED_COMPLETION_RATE;
     }
 
     /**

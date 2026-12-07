@@ -19,8 +19,8 @@ import com.example.be.mapper.exam.PracticeRoomMapper;
 import com.example.be.mapper.question.ExamQuestionMapper;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.question.PracticeQuestionRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.exam.util.QuestionBatchLoader;
-import com.example.be.service.exam.util.UserExamAccessHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,7 +46,7 @@ class UserPracticeServiceImplTest {
     @Mock private LessonRepository lessonRepository;
     @Mock private PracticeQuestionRepository practiceQuestionRepository;
     @Mock private QuestionBatchLoader questionBatchLoader;
-    @Mock private UserExamAccessHelper userExamAccessHelper;
+    @Mock private LearningPathAccessResolver learningPathAccessResolver;
 
     private UserPracticeServiceImpl service;
 
@@ -58,7 +58,7 @@ class UserPracticeServiceImplTest {
                 lessonRepository,
                 practiceQuestionRepository,
                 questionBatchLoader,
-                userExamAccessHelper,
+                learningPathAccessResolver,
                 practiceRoomMapper
         );
     }
@@ -86,7 +86,7 @@ class UserPracticeServiceImplTest {
         pq.setQuestion(q1);
 
         when(lessonRepository.findByIdWithModulePartAndAbility(3L)).thenReturn(Optional.of(lesson));
-        when(userExamAccessHelper.requireAccessibleModuleForStudy(7L, lesson.getModule())).thenReturn(pathItem);
+        when(learningPathAccessResolver.requireAccessibleModuleForStudy(7L, lesson.getModule())).thenReturn(pathItem);
         when(practiceQuestionRepository.findAllWithQuestionAndPartByLessonId(3L)).thenReturn(List.of(pq));
         when(questionBatchLoader.loadDetailedQuestionsMap(List.of(10L))).thenReturn(Map.of(10L, q1));
 
@@ -105,7 +105,7 @@ class UserPracticeServiceImplTest {
     void getPracticeRoom_emptyQuestions_returnsEmptyRoomFlag() {
         Lesson lesson = buildPracticeLesson(3L, 1L, ELessonType.PRACTICE, EModuleStatus.PUBLISHED);
         when(lessonRepository.findByIdWithModulePartAndAbility(3L)).thenReturn(Optional.of(lesson));
-        when(userExamAccessHelper.requireAccessibleModuleForStudy(7L, lesson.getModule())).thenReturn(new LearningPathItem());
+        when(learningPathAccessResolver.requireAccessibleModuleForStudy(7L, lesson.getModule())).thenReturn(new LearningPathItem());
         when(practiceQuestionRepository.findAllWithQuestionAndPartByLessonId(3L)).thenReturn(Collections.emptyList());
 
         PracticeRoomResponse room = service.getPracticeRoom(7L, 3L);
@@ -128,7 +128,7 @@ class UserPracticeServiceImplTest {
     void getPracticeRoom_lockedModule_propagatesContentLocked() {
         Lesson lesson = buildPracticeLesson(3L, 2L, ELessonType.PRACTICE, EModuleStatus.PUBLISHED);
         when(lessonRepository.findByIdWithModulePartAndAbility(3L)).thenReturn(Optional.of(lesson));
-        when(userExamAccessHelper.requireAccessibleModuleForStudy(7L, lesson.getModule()))
+        when(learningPathAccessResolver.requireAccessibleModuleForStudy(7L, lesson.getModule()))
                 .thenThrow(new BaseException(ErrorCode.CONTENT_LOCKED));
 
         assertThatThrownBy(() -> service.getPracticeRoom(7L, 3L))
@@ -141,7 +141,7 @@ class UserPracticeServiceImplTest {
         Lesson lesson = buildPracticeLesson(4L, 9L, ELessonType.PRACTICE, EModuleStatus.PUBLISHED);
         lesson.getModule().setStatus(EModuleStatus.PUBLISHED);
         when(lessonRepository.findByIdWithModulePartAndAbility(4L)).thenReturn(Optional.of(lesson));
-        when(userExamAccessHelper.requireAccessibleModuleForStudy(7L, lesson.getModule())).thenReturn(null);
+        when(learningPathAccessResolver.requireAccessibleModuleForStudy(7L, lesson.getModule())).thenReturn(null);
         when(practiceQuestionRepository.findAllWithQuestionAndPartByLessonId(4L)).thenReturn(Collections.emptyList());
 
         PracticeRoomResponse room = service.getPracticeRoom(7L, 4L);

@@ -34,7 +34,6 @@ import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.dashboard.UserDashboardMapper;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.repository.content.LearningPathItemRepository;
-import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonProgressRepository;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
@@ -44,7 +43,9 @@ import com.example.be.repository.diagnostic.PartDiagnosticResultRepository;
 import com.example.be.repository.question.DiagnosticTestQuestionRepository;
 import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.UserRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.dashboard.service.UserDashboardService;
+import com.example.be.service.setting.util.ModuleThresholdResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -80,24 +81,18 @@ import java.util.Set;
 public class UserDashboardServiceImpl implements UserDashboardService {
 
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final List<ELearningPathStatus> CURRENT_PATH_STATUSES = List.of(
-            ELearningPathStatus.ACTIVE,
-            ELearningPathStatus.COMPLETED
-    );
 
     private static final int WEEKLY_CHART_DAYS = 7;
     private static final int MAX_UPCOMING_MODULES = 4;
     private static final int MAX_UPCOMING_LESSONS = 4;
     private static final int MAX_RECENT_ACTIVITIES = 6;
     private static final int FULL_PROGRESS_PERCENT = 100;
-    private static final int FALLBACK_REQUIRED_COMPLETION_RATE = 80;
     private static final int LISTENING_PART_MAX = 4;
     private static final double SECONDS_PER_MINUTE = 60.0;
     private static final String MAINTENANCE_MESSAGE =
             "Mô-đun này đang được cập nhật học liệu. Bạn vui lòng quay lại sau hoặc xem các bài giảng khác.";
 
     private final UserRepository userRepository;
-    private final LearningPathRepository learningPathRepository;
     private final LearningPathItemRepository learningPathItemRepository;
     private final LessonRepository lessonRepository;
     private final LessonProgressRepository lessonProgressRepository;
@@ -107,6 +102,8 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     private final DiagnosticAnswerRepository diagnosticAnswerRepository;
     private final DiagnosticTestQuestionRepository diagnosticTestQuestionRepository;
     private final ToeicScoreConversionRepository toeicScoreConversionRepository;
+    private final LearningPathAccessResolver learningPathAccessResolver;
+    private final ModuleThresholdResolver moduleThresholdResolver;
     private final ToeicScoreCalculator toeicScoreCalculator;
     private final UserDashboardMapper userDashboardMapper;
 
@@ -126,7 +123,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
                 ));
 
         // Bước 2: Nạp lộ trình hiện hành (ưu tiên ACTIVE, fallback COMPLETED) và toàn bộ lượt thi chẩn đoán/thi thử
-        Optional<LearningPath> currentPathOpt = resolveCurrentLearningPath(userId);
+        Optional<LearningPath> currentPathOpt = learningPathAccessResolver.findCurrentLearningPath(userId);
         List<DiagnosticAttempt> allDiagnosticAttempts = diagnosticAttemptRepository
                 .findAllByUserIdWithContextOrderByRecent(userId);
 
@@ -312,21 +309,6 @@ public class UserDashboardServiceImpl implements UserDashboardService {
                 .weeklyProgress(studyMetrics.weeklyProgress)
                 .recentActivities(recentActivities)
                 .build();
-    }
-
-    /**
-     * Xác định lộ trình hiện hành của học viên: ưu tiên lộ trình ACTIVE, fallback COMPLETED mới nhất.
-     */
-    private Optional<LearningPath> resolveCurrentLearningPath(Long userId) {
-        List<LearningPath> candidates = learningPathRepository
-                .findByUserIdAndStatusInOrderByVersionDescCreatedAtDesc(userId, CURRENT_PATH_STATUSES);
-        if (candidates.isEmpty()) {
-            return Optional.empty();
-        }
-        return candidates.stream()
-                .filter(lp -> lp.getStatus() == ELearningPathStatus.ACTIVE)
-                .findFirst()
-                .or(() -> Optional.of(candidates.get(0)));
     }
 
     /**
@@ -517,9 +499,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     ) {
         Module module = currentItem.getModule();
         int itemProgressPercent = currentItem.getProgressPercent() != null ? currentItem.getProgressPercent() : 0;
-        int requiredCompletionRate = (module != null && module.getRequiredCompletionRate() != null)
-                ? module.getRequiredCompletionRate()
-                : FALLBACK_REQUIRED_COMPLETION_RATE;
+        int requiredCompletionRate = moduleThresholdResolver.resolveRequiredCompletionRate(module);
 
         // Ngoại lệ 7a: Nếu Quản trị viên tạm chuyển mô-đun sang DRAFT để bảo trì -> khóa vào học và thông báo rõ
         if (module == null || module.getStatus() != EModuleStatus.PUBLISHED) {

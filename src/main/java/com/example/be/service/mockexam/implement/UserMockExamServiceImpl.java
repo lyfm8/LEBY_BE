@@ -39,7 +39,6 @@ import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.mockexam.MockExamRoomMapper;
 import com.example.be.mapper.question.ExamQuestionMapper;
 import com.example.be.repository.content.LearningPathItemRepository;
-import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.PartRepository;
 import com.example.be.repository.diagnostic.DiagnosticAnswerRepository;
 import com.example.be.repository.diagnostic.DiagnosticAttemptRepository;
@@ -52,6 +51,7 @@ import com.example.be.repository.setting.TargetPartThresholdRepository;
 import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.exam.util.QuestionBatchLoader;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.service.mockexam.service.MockExamReportAnalysisService;
@@ -92,10 +92,6 @@ public class UserMockExamServiceImpl implements UserMockExamService {
             EAttemptStatus.SUBMITTED,
             EAttemptStatus.TIMED_OUT
     );
-    private static final List<ELearningPathStatus> CURRENT_PATH_STATUSES = List.of(
-            ELearningPathStatus.ACTIVE,
-            ELearningPathStatus.COMPLETED
-    );
 
     private final DiagnosticTestRepository diagnosticTestRepo;
     private final DiagnosticAttemptRepository diagnosticAttemptRepo;
@@ -109,8 +105,8 @@ public class UserMockExamServiceImpl implements UserMockExamService {
     private final TargetPartThresholdRepository targetPartThresholdRepo;
     private final AbilityEvaluationRuleRepository abilityRuleRepo;
     private final ToeicScoreConversionRepository toeicScoreConversionRepo;
-    private final LearningPathRepository learningPathRepo;
     private final LearningPathItemRepository learningPathItemRepo;
+    private final LearningPathAccessResolver learningPathAccessResolver;
     private final QuestionBatchLoader questionBatchLoader;
     private final ToeicScoreCalculator toeicScoreCalculator;
     private final ExamQuestionMapper examQuestionMapper;
@@ -545,20 +541,8 @@ public class UserMockExamServiceImpl implements UserMockExamService {
         return user.getTargetProfile();
     }
 
-    private Optional<LearningPath> resolveCurrentLearningPath(Long userId) {
-        List<LearningPath> candidates = learningPathRepo
-                .findByUserIdAndStatusInOrderByVersionDescCreatedAtDesc(userId, CURRENT_PATH_STATUSES);
-        if (candidates == null || candidates.isEmpty()) {
-            return Optional.empty();
-        }
-        return candidates.stream()
-                .filter(lp -> lp.getStatus() == ELearningPathStatus.ACTIVE)
-                .findFirst()
-                .or(() -> Optional.of(candidates.get(0)));
-    }
-
     private boolean isOutputExamUnlocked(Long userId) {
-        Optional<LearningPath> pathOpt = resolveCurrentLearningPath(userId);
+        Optional<LearningPath> pathOpt = learningPathAccessResolver.findCurrentLearningPath(userId);
         if (pathOpt.isEmpty()) {
             return false;
         }
@@ -783,7 +767,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
     }
 
     private List<PartDiagnosticResult> loadBeforeDiagnosticPartResults(Long userId) {
-        Optional<LearningPath> pathOpt = resolveCurrentLearningPath(userId);
+        Optional<LearningPath> pathOpt = learningPathAccessResolver.findCurrentLearningPath(userId);
         if (pathOpt.isPresent() && pathOpt.get().getDiagnosticAttempt() != null) {
             return partDiagnosticResultRepo.findByDiagnosticAttemptIdWithPart(
                     pathOpt.get().getDiagnosticAttempt().getId()
@@ -805,7 +789,7 @@ public class UserMockExamServiceImpl implements UserMockExamService {
         if (mockAttempt.getTargetProfile() != null) {
             return mockAttempt.getTargetProfile();
         }
-        Optional<LearningPath> pathOpt = resolveCurrentLearningPath(userId);
+        Optional<LearningPath> pathOpt = learningPathAccessResolver.findCurrentLearningPath(userId);
         if (pathOpt.isPresent() && pathOpt.get().getTargetProfile() != null) {
             return pathOpt.get().getTargetProfile();
         }

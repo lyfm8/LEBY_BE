@@ -31,6 +31,8 @@ import com.example.be.repository.content.ModuleRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
 import com.example.be.repository.question.ModuleTestQuestionRepository;
 import com.example.be.repository.setting.ModuleTargetThresholdRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
+import com.example.be.service.setting.util.ModuleThresholdResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -96,15 +98,20 @@ class UserRoadmapServiceImplTest {
     @BeforeEach
     void setUp() {
         UserRoadmapMapper mapper = new UserRoadmapMapper();
-        userRoadmapService = new UserRoadmapServiceImpl(
+        LearningPathAccessResolver learningPathAccessResolver = new LearningPathAccessResolver(
                 learningPathRepository,
+                learningPathItemRepository
+        );
+        ModuleThresholdResolver moduleThresholdResolver = new ModuleThresholdResolver(moduleTargetThresholdRepository);
+        userRoadmapService = new UserRoadmapServiceImpl(
                 learningPathItemRepository,
                 lessonRepository,
                 lessonProgressRepository,
                 moduleRepository,
-                moduleTargetThresholdRepository,
                 moduleTestQuestionRepository,
                 moduleTestAttemptRepository,
+                learningPathAccessResolver,
+                moduleThresholdResolver,
                 mapper
         );
     }

@@ -49,6 +49,7 @@ import com.example.be.repository.setting.TargetPartThresholdRepository;
 import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.exam.util.QuestionBatchLoader;
 import com.example.be.service.exam.util.ToeicScoreCalculator;
 import com.example.be.service.mockexam.implement.MockExamReportAnalysisServiceImpl;
@@ -58,7 +59,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -110,7 +110,6 @@ class UserMockExamServiceImplTest {
     @Spy private MockExamReportAnalysisService mockExamReportAnalysisService =
             new MockExamReportAnalysisServiceImpl(examQuestionMapper, toeicScoreCalculator, new MockExamReportMapper());
 
-    @InjectMocks
     private UserMockExamServiceImpl service;
 
     private User student;
@@ -124,6 +123,31 @@ class UserMockExamServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        LearningPathAccessResolver learningPathAccessResolver = new LearningPathAccessResolver(
+                learningPathRepo,
+                learningPathItemRepo
+        );
+        service = new UserMockExamServiceImpl(
+                diagnosticTestRepo,
+                diagnosticAttemptRepo,
+                diagnosticTestQuestionRepo,
+                diagnosticAnswerRepo,
+                partDiagnosticResultRepo,
+                questionRepo,
+                userRepo,
+                targetProfileRepo,
+                partRepo,
+                targetPartThresholdRepo,
+                abilityRuleRepo,
+                toeicScoreConversionRepo,
+                learningPathItemRepo,
+                learningPathAccessResolver,
+                questionBatchLoader,
+                toeicScoreCalculator,
+                examQuestionMapper,
+                mockExamRoomMapper,
+                mockExamReportAnalysisService
+        );
         target750 = new TargetProfile();
         target750.setId(4L);
         target750.setTargetTotalScore(750);

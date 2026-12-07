@@ -31,6 +31,8 @@ import com.example.be.repository.content.LessonProgressRepository;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.question.PracticeQuestionRepository;
 import com.example.be.repository.user.UserRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
+import com.example.be.service.setting.util.ModuleThresholdResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -94,13 +96,19 @@ class UserLessonServiceImplTest {
     @BeforeEach
     void setUp() {
         UserLessonMapper mapper = new UserLessonMapper(new ExamQuestionMapper(new ObjectMapper()));
+        LearningPathAccessResolver learningPathAccessResolver = new LearningPathAccessResolver(
+                learningPathRepository,
+                learningPathItemRepository
+        );
+        ModuleThresholdResolver moduleThresholdResolver = new ModuleThresholdResolver(null);
         userLessonService = new UserLessonServiceImpl(
                 lessonRepository,
                 lessonProgressRepository,
-                learningPathRepository,
                 learningPathItemRepository,
                 practiceQuestionRepository,
                 userRepository,
+                learningPathAccessResolver,
+                moduleThresholdResolver,
                 mapper
         );
     }

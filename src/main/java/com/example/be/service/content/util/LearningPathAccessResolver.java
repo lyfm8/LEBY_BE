@@ -1,4 +1,4 @@
-package com.example.be.service.exam.util;
+package com.example.be.service.content.util;
 
 import com.example.be.entity.content.LearningPath;
 import com.example.be.entity.content.LearningPathItem;
@@ -18,13 +18,13 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Helper dùng chung xác thực quyền truy cập chặng học trên Lộ trình cá nhân (BR10 & chống IDOR)
- * cho Phòng luyện tập (UC12) và Phòng thi vượt ải (UC13-UC14).
+ * Resolver dùng chung thuộc domain {@code content} để truy tìm lộ trình học hiện hành của học viên
+ * và xác thực quyền vào học / luyện tập mô-đun theo quy tắc tuần tự BR10 & chế độ Học tự do (UC11, UC12).
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class UserExamAccessHelper {
+public class LearningPathAccessResolver {
 
     private static final List<ELearningPathStatus> CURRENT_PATH_STATUSES = List.of(
             ELearningPathStatus.ACTIVE,
@@ -35,50 +35,39 @@ public class UserExamAccessHelper {
     private final LearningPathItemRepository learningPathItemRepository;
 
     /**
-     * Lấy lộ trình học hiện hành của học viên (ưu tiên ACTIVE, fallback sang COMPLETED mới nhất).
+     * Tìm lộ trình học hiện hành của học viên: ưu tiên lộ trình đang {@code ACTIVE},
+     * nếu không có thì lấy lộ trình {@code COMPLETED} mới nhất.
+     *
+     * @param userId ID học viên
+     * @return {@link Optional} chứa {@link LearningPath} nếu học viên đã có lộ trình
      */
-    public LearningPath requireCurrentLearningPath(Long userId) {
+    public Optional<LearningPath> findCurrentLearningPath(Long userId) {
         List<LearningPath> candidates = learningPathRepository
                 .findByUserIdAndStatusInOrderByVersionDescCreatedAtDesc(userId, CURRENT_PATH_STATUSES);
 
         if (candidates == null || candidates.isEmpty()) {
-            throw new BaseException(
-                    ErrorCode.DIAGNOSTIC_NOT_COMPLETED,
-                    "Bạn cần hoàn thành bài kiểm tra chẩn đoán trước khi truy cập nội dung học tập"
-            );
+            return Optional.empty();
         }
 
         return candidates.stream()
                 .filter(path -> path.getStatus() == ELearningPathStatus.ACTIVE)
                 .findFirst()
-                .orElse(candidates.get(0));
+                .or(() -> Optional.of(candidates.get(0)));
     }
 
     /**
-     * Xác thực mô-đun nằm trong lộ trình của học viên và đã được mở khóa theo quy tắc tuần tự BR10.
+     * Bắt buộc lấy lộ trình học hiện hành của học viên; ném {@link ErrorCode#DIAGNOSTIC_NOT_COMPLETED}
+     * nếu học viên chưa hoàn thành chẩn đoán để sinh lộ trình.
      *
-     * @param userId   ID học viên đang đăng nhập
-     * @param moduleId ID mô-đun cần truy cập
-     * @return {@link LearningPathItem} đã xác thực quyền truy cập
+     * @param userId ID học viên
+     * @return {@link LearningPath} hiện hành
      */
-    public LearningPathItem requireUnlockedPathItem(Long userId, Long moduleId) {
-        LearningPath learningPath = requireCurrentLearningPath(userId);
-        LearningPathItem pathItem = learningPathItemRepository
-                .findByLearningPathIdAndModuleIdWithDetails(learningPath.getId(), moduleId)
+    public LearningPath requireCurrentLearningPath(Long userId) {
+        return findCurrentLearningPath(userId)
                 .orElseThrow(() -> new BaseException(
-                        ErrorCode.RESOURCE_NOT_FOUND,
-                        "Nội dung mô-đun không tồn tại trong lộ trình học của bạn"
+                        ErrorCode.DIAGNOSTIC_NOT_COMPLETED,
+                        "Bạn cần hoàn thành bài kiểm tra chẩn đoán trước khi truy cập nội dung học tập"
                 ));
-
-        if (pathItem.getStatus() == ELessonStatus.LOCKED) {
-            log.warn("[BR10] Học viên userId={} cố truy cập moduleId={} đang bị khóa", userId, moduleId);
-            throw new BaseException(
-                    ErrorCode.CONTENT_LOCKED,
-                    "Mô-đun đang bị khóa. Bạn phải hoàn thành các mô-đun phía trước"
-            );
-        }
-
-        return pathItem;
     }
 
     /**

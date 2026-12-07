@@ -38,8 +38,9 @@ import com.example.be.repository.question.ModuleTestQuestionRepository;
 import com.example.be.repository.question.QuestionRepository;
 import com.example.be.repository.setting.ModuleTargetThresholdRepository;
 import com.example.be.repository.user.UserRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.exam.util.QuestionBatchLoader;
-import com.example.be.service.exam.util.UserExamAccessHelper;
+import com.example.be.service.setting.util.ModuleThresholdResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -78,7 +79,7 @@ class UserModuleTestServiceImplTest {
     @Mock private LearningPathRepository learningPathRepository;
     @Mock private LearningPathItemRepository learningPathItemRepository;
     @Mock private QuestionBatchLoader questionBatchLoader;
-    @Mock private UserExamAccessHelper userExamAccessHelper;
+    @Mock private LearningPathAccessResolver learningPathAccessResolver;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private UserModuleTestServiceImpl service;
@@ -87,6 +88,7 @@ class UserModuleTestServiceImplTest {
     void setUp() {
         ExamQuestionMapper examQuestionMapper = new ExamQuestionMapper(objectMapper);
         ModuleTestUserMapper moduleTestUserMapper = new ModuleTestUserMapper(examQuestionMapper);
+        ModuleThresholdResolver moduleThresholdResolver = new ModuleThresholdResolver(moduleTargetThresholdRepository);
         service = new UserModuleTestServiceImpl(
                 userRepository,
                 moduleRepository,
@@ -94,11 +96,11 @@ class UserModuleTestServiceImplTest {
                 moduleTestAttemptRepository,
                 moduleTestAnswerRepository,
                 questionRepository,
-                moduleTargetThresholdRepository,
                 learningPathRepository,
                 learningPathItemRepository,
                 questionBatchLoader,
-                userExamAccessHelper,
+                learningPathAccessResolver,
+                moduleThresholdResolver,
                 examQuestionMapper,
                 moduleTestUserMapper,
                 objectMapper
@@ -109,10 +111,15 @@ class UserModuleTestServiceImplTest {
     void startModuleTest_prerequisiteNotMetBR03_throwsException() {
         User user = buildUser(7L, 3L, 650);
         Module module = buildModule(2L, 80, 25, true, EModuleTestSelectionMode.MANUAL);
+        LearningPath path = new LearningPath();
+        path.setId(10L);
         LearningPathItem item = buildPathItem(1L, module, ELessonStatus.IN_PROGRESS, 40, 1);
+        item.setLearningPath(path);
 
         when(userRepository.findWithTargetProfileById(7L)).thenReturn(Optional.of(user));
-        when(userExamAccessHelper.requireUnlockedPathItem(7L, 2L)).thenReturn(item);
+        when(learningPathAccessResolver.requireCurrentLearningPath(7L)).thenReturn(path);
+        when(learningPathItemRepository.findByLearningPathIdAndModuleIdWithDetails(10L, 2L))
+                .thenReturn(Optional.of(item));
         when(moduleRepository.findByIdWithPartAndAbilities(2L)).thenReturn(Optional.of(module));
 
         assertThatThrownBy(() -> service.startModuleTest(7L, 2L))
@@ -125,7 +132,10 @@ class UserModuleTestServiceImplTest {
     void startModuleTest_createsAttemptWithClusterAwareSnapshotAndOptionMapBR05() throws Exception {
         User user = buildUser(7L, 3L, 650);
         Module module = buildModule(2L, 80, 20, true, EModuleTestSelectionMode.MANUAL);
+        LearningPath path = new LearningPath();
+        path.setId(10L);
         LearningPathItem item = buildPathItem(1L, module, ELessonStatus.IN_PROGRESS, 100, 1);
+        item.setLearningPath(path);
 
         Question parent = new Question();
         parent.setId(900L);
@@ -139,7 +149,9 @@ class UserModuleTestServiceImplTest {
         ModuleTestQuestion mtq3 = buildMtq(3L, module, q3, 3);
 
         when(userRepository.findWithTargetProfileById(7L)).thenReturn(Optional.of(user));
-        when(userExamAccessHelper.requireUnlockedPathItem(7L, 2L)).thenReturn(item);
+        when(learningPathAccessResolver.requireCurrentLearningPath(7L)).thenReturn(path);
+        when(learningPathItemRepository.findByLearningPathIdAndModuleIdWithDetails(10L, 2L))
+                .thenReturn(Optional.of(item));
         when(moduleRepository.findByIdWithPartAndAbilities(2L)).thenReturn(Optional.of(module));
         when(moduleTestAttemptRepository.findTopByUserIdAndModuleIdAndStatusOrderByStartedAtDesc(
                 7L, 2L, EAttemptStatus.IN_PROGRESS)).thenReturn(Optional.empty());
@@ -230,7 +242,9 @@ class UserModuleTestServiceImplTest {
         threshold.setPassScore(75);
 
         when(moduleTestAttemptRepository.findByIdWithModuleAndUser(99L)).thenReturn(Optional.of(attempt));
-        when(userExamAccessHelper.requireUnlockedPathItem(7L, 1L)).thenReturn(item1);
+        when(learningPathAccessResolver.requireCurrentLearningPath(7L)).thenReturn(path);
+        when(learningPathItemRepository.findByLearningPathIdAndModuleIdWithDetails(10L, 1L))
+                .thenReturn(Optional.of(item1));
         when(moduleRepository.findByIdWithPartAndAbilities(1L)).thenReturn(Optional.of(mod1));
         when(questionRepository.findAllById(List.of(101L))).thenReturn(List.of(q1));
         when(moduleTestAnswerRepository.findByModuleTestAttemptIdWithQuestion(99L)).thenReturn(Collections.emptyList());
@@ -318,7 +332,7 @@ class UserModuleTestServiceImplTest {
         attempt.setResult(ETestResult.PASS);
         attempt.setSubmittedAt(LocalDateTime.now());
 
-        when(userExamAccessHelper.requireCurrentLearningPath(7L)).thenReturn(path);
+        when(learningPathAccessResolver.requireCurrentLearningPath(7L)).thenReturn(path);
         when(questionBatchLoader.loadDetailedQuestionsMap(List.of(101L))).thenReturn(Map.of(101L, q1));
         when(moduleTestAnswerRepository.findByModuleTestAttemptIdWithQuestion(99L)).thenReturn(List.of(savedDraft));
 

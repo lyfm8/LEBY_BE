@@ -5,7 +5,6 @@ import com.example.be.dto.response.content.LessonProgressResponse;
 import com.example.be.dto.response.content.UserLessonDetailResponse;
 import com.example.be.dto.response.content.UserLessonNavItemResponse;
 import com.example.be.dto.response.content.UserLessonReviewQuestionResponse;
-import com.example.be.entity.content.LearningPath;
 import com.example.be.entity.content.LearningPathItem;
 import com.example.be.entity.content.Lesson;
 import com.example.be.entity.content.LessonProgress;
@@ -14,7 +13,6 @@ import com.example.be.entity.question.PracticeQuestion;
 import com.example.be.entity.question.Question;
 import com.example.be.entity.question.QuestionMedia;
 import com.example.be.entity.user.User;
-import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.content.ELessonStatus;
 import com.example.be.enums.content.ELessonType;
 import com.example.be.enums.content.EModuleStatus;
@@ -22,12 +20,13 @@ import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.content.UserLessonMapper;
 import com.example.be.repository.content.LearningPathItemRepository;
-import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonProgressRepository;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.question.PracticeQuestionRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.content.service.UserLessonService;
+import com.example.be.service.content.util.LearningPathAccessResolver;
+import com.example.be.service.setting.util.ModuleThresholdResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -61,13 +60,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UserLessonServiceImpl implements UserLessonService {
 
-    private static final List<ELearningPathStatus> CURRENT_PATH_STATUSES = List.of(
-            ELearningPathStatus.ACTIVE,
-            ELearningPathStatus.COMPLETED
-    );
-
     private static final int FULL_PROGRESS_PERCENT = 100;
-    private static final int FALLBACK_REQUIRED_COMPLETION_RATE = 80;
     private static final int DEFAULT_VIDEO_COMPLETION_THRESHOLD = 60;
     private static final int FIRST_SYNC_MAX_DELTA_SECONDS = 60;
     private static final int SINGLE_REQUEST_MAX_ACCEPTED_DELTA = 180;
@@ -79,10 +72,11 @@ public class UserLessonServiceImpl implements UserLessonService {
 
     private final LessonRepository lessonRepository;
     private final LessonProgressRepository lessonProgressRepository;
-    private final LearningPathRepository learningPathRepository;
     private final LearningPathItemRepository learningPathItemRepository;
     private final PracticeQuestionRepository practiceQuestionRepository;
     private final UserRepository userRepository;
+    private final LearningPathAccessResolver learningPathAccessResolver;
+    private final ModuleThresholdResolver moduleThresholdResolver;
     private final UserLessonMapper userLessonMapper;
 
     /**
@@ -106,7 +100,7 @@ public class UserLessonServiceImpl implements UserLessonService {
         Module module = lesson.getModule();
 
         // Bước 2: Xác thực lộ trình hiện hành, chặn khóa tuần tự BR10 và hỗ trợ chế độ Học tự do (UC17 Catalog)
-        LearningPathItem pathItem = resolveAccessiblePathItemOrNull(userId, module);
+        LearningPathItem pathItem = learningPathAccessResolver.requireAccessibleModuleForStudy(userId, module);
         boolean inRoadmap = pathItem != null;
 
         // Bước 3: Nạp toàn bộ bài học PUBLISHED của Module và toàn bộ LessonProgress của học viên trong 2 câu SQL (0 N+1)
@@ -157,7 +151,7 @@ public class UserLessonServiceImpl implements UserLessonService {
         }
 
         // Bước 5: Tính trạng thái mở khóa bài thi vượt ải theo BR03 (chỉ áp dụng cho mô-đun thuộc lộ trình)
-        int requiredCompletionRate = resolveRequiredCompletionRate(module);
+        int requiredCompletionRate = moduleThresholdResolver.resolveRequiredCompletionRate(module);
         int moduleProgressPercent = inRoadmap
                 ? resolveEffectiveModuleProgress(pathItem, totalVideoLessons, completedVideoLessons)
                 : calculateFreeStudyModuleProgress(totalVideoLessons, completedVideoLessons);
@@ -212,9 +206,9 @@ public class UserLessonServiceImpl implements UserLessonService {
         Module module = lesson.getModule();
 
         // Bước 2: Xác thực lộ trình hiện hành, chặn khóa tuần tự BR10 và hỗ trợ chế độ Học tự do (UC17 Catalog)
-        LearningPathItem pathItem = resolveAccessiblePathItemOrNull(userId, module);
+        LearningPathItem pathItem = learningPathAccessResolver.requireAccessibleModuleForStudy(userId, module);
         boolean inRoadmap = pathItem != null;
-        int requiredCompletionRate = resolveRequiredCompletionRate(module);
+        int requiredCompletionRate = moduleThresholdResolver.resolveRequiredCompletionRate(module);
         int previousModuleProgress = inRoadmap && pathItem.getProgressPercent() != null
                 ? pathItem.getProgressPercent()
                 : 0;
@@ -362,45 +356,6 @@ public class UserLessonServiceImpl implements UserLessonService {
     }
 
     /**
-     * Xác thực học viên đã có lộ trình hiện hành và kiểm soát quyền truy cập bài giảng:
-     * - Nếu Module nằm trong lộ trình cá nhân: chặn cứng trạng thái LOCKED theo BR10 và trả về LearningPathItem.
-     * - Nếu Module nằm ngoài lộ trình nhưng đã PUBLISHED: trả về {@code null} đại diện cho chế độ Học tự do (UC17 Catalog).
-     * - Nếu Module ngoài lộ trình chưa PUBLISHED (DRAFT): ném 404 RESOURCE_NOT_FOUND.
-     */
-    private LearningPathItem resolveAccessiblePathItemOrNull(Long userId, Module module) {
-        LearningPath learningPath = resolveCurrentLearningPath(userId)
-                .orElseThrow(() -> new BaseException(
-                        ErrorCode.DIAGNOSTIC_NOT_COMPLETED,
-                        "Bạn cần hoàn thành bài kiểm tra chẩn đoán trước khi truy cập nội dung học tập"
-                ));
-
-        Optional<LearningPathItem> pathItemOpt = learningPathItemRepository
-                .findByLearningPathIdAndModuleIdWithDetails(learningPath.getId(), module.getId());
-
-        if (pathItemOpt.isEmpty()) {
-            if (module.getStatus() != EModuleStatus.PUBLISHED) {
-                throw new BaseException(
-                        ErrorCode.RESOURCE_NOT_FOUND,
-                        "Bài học thuộc mô-đun hiện chưa được xuất bản"
-                );
-            }
-            return null;
-        }
-
-        LearningPathItem pathItem = pathItemOpt.get();
-        if (pathItem.getStatus() == ELessonStatus.LOCKED) {
-            log.warn("[UC11] Học viên userId={} cố truy cập bài giảng trong moduleId={} đang bị khóa (BR10)",
-                    userId, module.getId());
-            throw new BaseException(
-                    ErrorCode.CONTENT_LOCKED,
-                    "Mô-đun đang bị khóa. Bạn phải hoàn thành các mô-đun phía trước"
-            );
-        }
-
-        return pathItem;
-    }
-
-    /**
      * Tính tỷ lệ hoàn thành bài giảng Video cho mô-đun ở chế độ Học tự do (không lưu lên LearningPathItem).
      */
     private int calculateFreeStudyModuleProgress(int totalVideoLessons, int completedVideoLessons) {
@@ -408,23 +363,6 @@ public class UserLessonServiceImpl implements UserLessonService {
             return 0;
         }
         return Math.min(FULL_PROGRESS_PERCENT, (int) Math.round((completedVideoLessons * 100.0) / totalVideoLessons));
-    }
-
-    /**
-     * Ưu tiên chọn lộ trình ACTIVE, fallback sang COMPLETED mới nhất của học viên.
-     */
-    private Optional<LearningPath> resolveCurrentLearningPath(Long userId) {
-        List<LearningPath> candidates = learningPathRepository
-                .findByUserIdAndStatusInOrderByVersionDescCreatedAtDesc(userId, CURRENT_PATH_STATUSES);
-
-        if (candidates == null || candidates.isEmpty()) {
-            return Optional.empty();
-        }
-
-        return candidates.stream()
-                .filter(path -> path.getStatus() == ELearningPathStatus.ACTIVE)
-                .findFirst()
-                .or(() -> Optional.of(candidates.get(0)));
     }
 
     /**
@@ -579,12 +517,6 @@ public class UserLessonServiceImpl implements UserLessonService {
         }
         int livePercent = (int) Math.round((completedVideoLessons * 100.0) / totalVideoLessons);
         return Math.min(FULL_PROGRESS_PERCENT, Math.max(storedProgress, livePercent));
-    }
-
-    private int resolveRequiredCompletionRate(Module module) {
-        return module.getRequiredCompletionRate() != null && module.getRequiredCompletionRate() > 0
-                ? module.getRequiredCompletionRate()
-                : FALLBACK_REQUIRED_COMPLETION_RATE;
     }
 
     private int resolveVideoCompletionThreshold() {

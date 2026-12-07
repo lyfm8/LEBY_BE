@@ -17,7 +17,6 @@ import com.example.be.entity.content.ModuleTestAnswer;
 import com.example.be.entity.content.ModuleTestAttempt;
 import com.example.be.entity.question.ModuleTestQuestion;
 import com.example.be.entity.question.Question;
-import com.example.be.entity.setting.ModuleTargetThreshold;
 import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
 import com.example.be.enums.content.ELearningPathStatus;
@@ -36,11 +35,11 @@ import com.example.be.repository.content.ModuleTestAnswerRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
 import com.example.be.repository.question.ModuleTestQuestionRepository;
 import com.example.be.repository.question.QuestionRepository;
-import com.example.be.repository.setting.ModuleTargetThresholdRepository;
 import com.example.be.repository.user.UserRepository;
+import com.example.be.service.content.util.LearningPathAccessResolver;
 import com.example.be.service.exam.service.UserModuleTestService;
 import com.example.be.service.exam.util.QuestionBatchLoader;
-import com.example.be.service.exam.util.UserExamAccessHelper;
+import com.example.be.service.setting.util.ModuleThresholdResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -76,8 +75,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UserModuleTestServiceImpl implements UserModuleTestService {
 
-    private static final int DEFAULT_REQUIRED_COMPLETION_RATE = 80;
-    private static final int DEFAULT_PASS_SCORE = 65;
     private static final int DEFAULT_DURATION_MINUTES = 25;
     private static final int DEFAULT_QUESTION_COUNT = 25;
     private static final int FULL_PROGRESS_PERCENT = 100;
@@ -89,11 +86,11 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
     private final ModuleTestAttemptRepository moduleTestAttemptRepository;
     private final ModuleTestAnswerRepository moduleTestAnswerRepository;
     private final QuestionRepository questionRepository;
-    private final ModuleTargetThresholdRepository moduleTargetThresholdRepository;
     private final LearningPathRepository learningPathRepository;
     private final LearningPathItemRepository learningPathItemRepository;
     private final QuestionBatchLoader questionBatchLoader;
-    private final UserExamAccessHelper userExamAccessHelper;
+    private final LearningPathAccessResolver learningPathAccessResolver;
+    private final ModuleThresholdResolver moduleThresholdResolver;
     private final ExamQuestionMapper examQuestionMapper;
     private final ModuleTestUserMapper moduleTestUserMapper;
     private final ObjectMapper objectMapper;
@@ -103,7 +100,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
     public StartModuleTestResponse startModuleTest(Long userId, Long moduleId) {
         // Bước 1: Kiểm tra tồn tại User, Lộ trình hiện hành và điều kiện mở khóa BR10 + BR03
         User user = findUserWithTargetOrThrow(userId);
-        LearningPathItem pathItem = userExamAccessHelper.requireUnlockedPathItem(userId, moduleId);
+        LearningPathItem pathItem = requireUnlockedPathItem(userId, moduleId);
         Module module = findModuleWithAbilitiesOrThrow(moduleId);
 
         validatePrerequisiteBR03(module, pathItem);
@@ -150,7 +147,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
     @Override
     @Transactional
     public ModuleTestRoomResponse getActiveSession(Long userId, Long moduleId) {
-        LearningPathItem pathItem = userExamAccessHelper.requireUnlockedPathItem(userId, moduleId);
+        LearningPathItem pathItem = requireUnlockedPathItem(userId, moduleId);
         Optional<ModuleTestAttempt> activeOpt = moduleTestAttemptRepository
                 .findTopByUserIdAndModuleIdAndStatusOrderByStartedAtDesc(
                         userId,
@@ -178,7 +175,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
         ModuleTestAttempt attempt = loadOwnedAttemptOrThrow(userId, moduleId, attemptId);
         validateAttemptInProgress(attempt);
 
-        LearningPath learningPath = userExamAccessHelper.requireCurrentLearningPath(userId);
+        LearningPath learningPath = learningPathAccessResolver.requireCurrentLearningPath(userId);
         Module module = findModuleWithAbilitiesOrThrow(moduleId);
         long remaining = resolveEffectiveRemainingSeconds(attempt, module);
 
@@ -282,7 +279,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
         ModuleTestAttempt attempt = loadOwnedAttemptOrThrow(userId, moduleId, request.getAttemptId());
         validateAttemptInProgress(attempt);
 
-        LearningPathItem pathItem = userExamAccessHelper.requireUnlockedPathItem(userId, moduleId);
+        LearningPathItem pathItem = requireUnlockedPathItem(userId, moduleId);
         Module module = findModuleWithAbilitiesOrThrow(moduleId);
 
         return gradeAndFinalizeAttempt(attempt, module, pathItem, request);
@@ -300,8 +297,8 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
         }
 
         Module module = currentAttempt.getModule();
-        LearningPath learningPath = userExamAccessHelper.requireCurrentLearningPath(userId);
-        int passScore = resolveDynamicPassScore(module, resolveTargetProfileId(currentAttempt.getUser(), learningPath));
+        LearningPath learningPath = learningPathAccessResolver.requireCurrentLearningPath(userId);
+        int passScore = moduleThresholdResolver.resolvePassScore(module, resolveTargetProfileId(currentAttempt.getUser(), learningPath));
 
         List<ModuleTestAttempt> submittedAttempts = moduleTestAttemptRepository
                 .findByUserIdAndModuleIdAndIsSubmittedTrueOrderBySubmittedAtDesc(userId, module.getId());
@@ -344,8 +341,8 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
         }
 
         Module module = attempt.getModule();
-        LearningPath learningPath = userExamAccessHelper.requireCurrentLearningPath(userId);
-        int passScore = resolveDynamicPassScore(module, resolveTargetProfileId(attempt.getUser(), learningPath));
+        LearningPath learningPath = learningPathAccessResolver.requireCurrentLearningPath(userId);
+        int passScore = moduleThresholdResolver.resolvePassScore(module, resolveTargetProfileId(attempt.getUser(), learningPath));
 
         List<ModuleTestQuestionSnapshotItem> snapshot = resolveSnapshotOrFallback(attempt);
         List<Long> questionIds = snapshot.stream()
@@ -382,6 +379,30 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
                 .orElseThrow(() -> new BaseException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy người dùng"));
     }
 
+    /**
+     * Xác thực mô-đun nằm trong lộ trình cá nhân của học viên và đã được mở khóa (BR10).
+     * Dành riêng cho Bài thi vượt ải (không áp dụng cho chế độ Học tự do).
+     */
+    private LearningPathItem requireUnlockedPathItem(Long userId, Long moduleId) {
+        LearningPath learningPath = learningPathAccessResolver.requireCurrentLearningPath(userId);
+        LearningPathItem pathItem = learningPathItemRepository
+                .findByLearningPathIdAndModuleIdWithDetails(learningPath.getId(), moduleId)
+                .orElseThrow(() -> new BaseException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Nội dung mô-đun không tồn tại trong lộ trình học của bạn"
+                ));
+
+        if (pathItem.getStatus() == ELessonStatus.LOCKED) {
+            log.warn("[BR10] Học viên userId={} cố truy cập moduleId={} đang bị khóa", userId, moduleId);
+            throw new BaseException(
+                    ErrorCode.CONTENT_LOCKED,
+                    "Mô-đun đang bị khóa. Bạn phải hoàn thành các mô-đun phía trước"
+            );
+        }
+
+        return pathItem;
+    }
+
     private Module findModuleWithAbilitiesOrThrow(Long moduleId) {
         return moduleRepository.findByIdWithPartAndAbilities(moduleId)
                 .orElseThrow(() -> new BaseException(
@@ -410,9 +431,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
     }
 
     private void validatePrerequisiteBR03(Module module, LearningPathItem pathItem) {
-        int requiredRate = module.getRequiredCompletionRate() != null && module.getRequiredCompletionRate() > 0
-                ? module.getRequiredCompletionRate()
-                : DEFAULT_REQUIRED_COMPLETION_RATE;
+        int requiredRate = moduleThresholdResolver.resolveRequiredCompletionRate(module);
         int currentProgress = pathItem.getProgressPercent() != null ? pathItem.getProgressPercent() : 0;
 
         boolean isUnlocked = pathItem.getStatus() == ELessonStatus.COMPLETED || currentProgress >= requiredRate;
@@ -429,7 +448,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
             LearningPath learningPath
     ) {
         User user = attempt.getUser() != null ? attempt.getUser() : findUserWithTargetOrThrow(userId);
-        int passScore = resolveDynamicPassScore(module, resolveTargetProfileId(user, learningPath));
+        int passScore = moduleThresholdResolver.resolvePassScore(module, resolveTargetProfileId(user, learningPath));
         int targetScore = resolveTargetTotalScore(user, learningPath);
 
         List<ModuleTestQuestionSnapshotItem> snapshot = resolveSnapshotOrFallback(attempt);
@@ -691,7 +710,7 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
 
         LearningPath learningPath = pathItem.getLearningPath();
         Long targetProfileId = resolveTargetProfileId(attempt.getUser(), learningPath);
-        int passScore = resolveDynamicPassScore(module, targetProfileId);
+        int passScore = moduleThresholdResolver.resolvePassScore(module, targetProfileId);
         boolean isPassed = score >= passScore;
 
         int maxAllowedSeconds = resolveTotalDurationSeconds(module);
@@ -806,17 +825,6 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
                 || items.stream().allMatch(item -> item.getStatus() == ELessonStatus.COMPLETED);
 
         return new RoadmapProgressOutcome(nextModuleId, allCompleted);
-    }
-
-    private int resolveDynamicPassScore(Module module, Long targetProfileId) {
-        if (targetProfileId != null) {
-            Optional<ModuleTargetThreshold> thresholdOpt = moduleTargetThresholdRepository
-                    .findByModuleIdAndTargetProfileId(module.getId(), targetProfileId);
-            if (thresholdOpt.isPresent() && thresholdOpt.get().getPassScore() != null) {
-                return thresholdOpt.get().getPassScore();
-            }
-        }
-        return module.getDefaultPassScore() != null ? module.getDefaultPassScore() : DEFAULT_PASS_SCORE;
     }
 
     private Long resolveTargetProfileId(User user, LearningPath learningPath) {
