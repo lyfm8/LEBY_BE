@@ -24,6 +24,7 @@ import com.example.be.enums.media.EMediaResourceType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.content.UserLessonMapper;
+import com.example.be.mapper.question.ExamQuestionMapper;
 import com.example.be.repository.content.LearningPathItemRepository;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonProgressRepository;
@@ -92,7 +93,7 @@ class UserLessonServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        UserLessonMapper mapper = new UserLessonMapper(new ObjectMapper());
+        UserLessonMapper mapper = new UserLessonMapper(new ExamQuestionMapper(new ObjectMapper()));
         userLessonService = new UserLessonServiceImpl(
                 lessonRepository,
                 lessonProgressRepository,
