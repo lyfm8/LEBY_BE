@@ -23,12 +23,12 @@ import java.util.List;
 @AllArgsConstructor
 public class CreateModuleRequest {
 
-    @NotBlank(message = "Tên Module không được để trống")
-    @Size(max = 200, message = "Tên Module tối đa 200 ký tự")
+    @NotBlank(message = "Tên mô-đun không được để trống")
+    @Size(min = 2, max = 200, message = "Tên mô-đun phải từ 2 đến 200 ký tự")
     private String title;
 
-    @NotBlank(message = "Loại Module không được để trống")
-    @Size(max = 100, message = "Loại Module tối đa 100 ký tự")
+    @NotBlank(message = "Loại mô-đun không được để trống")
+    @Size(max = 100, message = "Loại mô-đun tối đa 100 ký tự")
     private String type;
 
     @Min(value = 1, message = "Thứ tự hiển thị phải lớn hơn hoặc bằng 1")
@@ -46,7 +46,7 @@ public class CreateModuleRequest {
 
     private Long partId;
 
-    @NotEmpty(message = "Vui lòng chọn ít nhất một năng lực (Ability) mục tiêu gắn kèm")
+    @NotEmpty(message = "Vui lòng chọn ít nhất một năng lực mục tiêu")
     private List<Long> abilityIds;
 
     private String descriptions;
