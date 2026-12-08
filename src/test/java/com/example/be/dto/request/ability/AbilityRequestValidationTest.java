@@ -87,4 +87,30 @@ class AbilityRequestValidationTest {
                 .extracting(ConstraintViolation::getMessage)
                 .contains("Mô tả năng lực không được để trống");
     }
+
+    @Test
+    void description_exceeding200Characters_shouldFailValidation() {
+        AbilityRequest request = AbilityRequest.builder()
+                .name("Identifying Actions")
+                .description("A".repeat(201))
+                .build();
+
+        Set<ConstraintViolation<AbilityRequest>> violations = validator.validate(request);
+
+        assertThat(violations)
+                .extracting(ConstraintViolation::getMessage)
+                .contains("Mô tả năng lực không được vượt quá 200 ký tự");
+    }
+
+    @Test
+    void description_exactly200Characters_shouldPassValidation() {
+        AbilityRequest request = AbilityRequest.builder()
+                .name("Identifying Actions")
+                .description("A".repeat(200))
+                .build();
+
+        Set<ConstraintViolation<AbilityRequest>> violations = validator.validate(request);
+
+        assertThat(violations).isEmpty();
+    }
 }

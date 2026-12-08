@@ -18,5 +18,6 @@ public class AbilityRequest {
     private String name;
 
     @NotBlank(message = "Mô tả năng lực không được để trống")
+    @Size(max = 200, message = "Mô tả năng lực không được vượt quá 200 ký tự")
     private String description;
 }
