@@ -120,8 +120,11 @@ public class AdminLessonServiceImpl implements AdminLessonService {
     @Override
     @Transactional
     public LessonDetailResponse updateLesson(Long lessonId, UpdateLessonRequest request) {
-        // Bước 1: Tìm bài học hiện có
+        // Bước 1: Tìm bài học hiện có và ghi nhận các URL media cũ trước khi cập nhật
         Lesson lesson = findLessonByIdOrThrow(lessonId);
+        Set<String> previousMediaUrls = collectNonBlankUrls(
+                lesson.getVideoUrl(), lesson.getAudioUrl(), lesson.getImageUrl()
+        );
 
         // Bước 2: Tìm và kiểm tra Ability thuộc phạm vi Module/Part (nếu có gán)
         Ability ability = resolveAndValidateLessonAbility(lesson.getModule(), request.getAbilityId());
@@ -133,8 +136,16 @@ public class AdminLessonServiceImpl implements AdminLessonService {
         // Bước 4: Lưu thay đổi
         lessonRepository.save(lesson);
 
-        // Bước 5: Kích hoạt các file Media Cloudinary nếu có tệp mới tải lên
+        // Bước 5: Kích hoạt các file Media mới tải lên và thu hồi các file cũ không còn được tham chiếu
+        Set<String> currentMediaUrls = collectNonBlankUrls(
+                lesson.getVideoUrl(), lesson.getAudioUrl(), lesson.getImageUrl()
+        );
         confirmMediaUrls(lesson.getVideoUrl(), lesson.getAudioUrl(), lesson.getImageUrl());
+        for (String oldUrl : previousMediaUrls) {
+            if (!currentMediaUrls.contains(oldUrl)) {
+                releaseMediaIfUnreferenced(oldUrl, lessonId);
+            }
+        }
 
         return getLessonById(lessonId);
     }
@@ -143,7 +154,13 @@ public class AdminLessonServiceImpl implements AdminLessonService {
     @Transactional
     public void deleteLesson(Long lessonId) {
         Lesson lesson = findLessonByIdOrThrow(lessonId);
+        Set<String> oldMediaUrls = collectNonBlankUrls(
+                lesson.getVideoUrl(), lesson.getAudioUrl(), lesson.getImageUrl()
+        );
         lessonRepository.delete(lesson);
+        for (String oldUrl : oldMediaUrls) {
+            releaseMediaIfUnreferenced(oldUrl, lessonId);
+        }
     }
 
     @Override
@@ -503,5 +520,40 @@ public class AdminLessonServiceImpl implements AdminLessonService {
                 });
             }
         }
+    }
+
+    /**
+     * Gom các URL media hợp lệ (khác null và khác chuỗi trắng) vào tập hợp để so sánh thay đổi.
+     */
+    private Set<String> collectNonBlankUrls(String... urls) {
+        Set<String> result = new HashSet<>();
+        if (urls == null) {
+            return result;
+        }
+        for (String url : urls) {
+            if (url != null && !url.isBlank()) {
+                result.add(url.trim());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Thu hồi trạng thái ACTIVE của Media về PENDING (TTL 12h) khi bị thay thế hoặc xóa bài học,
+     * chỉ thực hiện nếu không còn bài học nào khác đang tham chiếu tới cùng URL này.
+     */
+    private void releaseMediaIfUnreferenced(String url, Long excludeLessonId) {
+        if (url == null || url.isBlank()) {
+            return;
+        }
+        if (lessonRepository.existsMediaUrlReference(url, excludeLessonId)) {
+            return;
+        }
+        mediaRepository.findBySecureUrl(url).ifPresent(media -> {
+            if (media.getStatus() == EMediaStatus.ACTIVE) {
+                mediaService.releaseMedia(media);
+                log.info("Đã thu hồi Media không còn tham chiếu về PENDING với publicId={}", media.getPublicId());
+            }
+        });
     }
 }

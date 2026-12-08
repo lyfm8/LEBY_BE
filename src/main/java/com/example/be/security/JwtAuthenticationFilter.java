@@ -21,7 +21,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 /**
  * Filter xác thực JWT chạy một lần cho mỗi request.
@@ -43,6 +43,20 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    /**
+     * Các endpoint xác thực công khai không sử dụng Access Token từ Cookie.
+     * Bỏ qua bước parse JWT để tránh Cookie cũ (hết hạn hoặc lệch tokenVersion sau khi đổi mật khẩu)
+     * chặn người dùng đăng nhập lại, đăng ký, làm mới token hoặc đặt lại mật khẩu.
+     */
+    private static final Set<String> STATELESS_AUTH_PATHS = Set.of(
+            "/api/auth/login",
+            "/api/auth/register",
+            "/api/auth/send-otp",
+            "/api/auth/register/send-otp",
+            "/api/auth/reset-password",
+            "/api/auth/refresh"
+    );
+
     private final JwtTokenProvider jwtTokenProvider;
     private final UserRepository userRepository;
     private final CookieProperties cookieProperties;
@@ -53,6 +67,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
+
+        String requestUri = request.getRequestURI();
+        if (STATELESS_AUTH_PATHS.contains(requestUri)) {
+            SecurityContextHolder.clearContext();
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         String token = extractTokenFromCookie(request, cookieProperties.getAccessTokenName());
         if (token == null) {
@@ -103,7 +124,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         } catch (BaseException ex) {
             // Với /api/auth/logout hoặc API công khai GET /api/public/**, không chặn 401 khi Cookie cũ hết hạn
-            String requestUri = request.getRequestURI();
             if ("/api/auth/logout".equals(requestUri) || requestUri.startsWith("/api/public/")) {
                 SecurityContextHolder.clearContext();
                 filterChain.doFilter(request, response);

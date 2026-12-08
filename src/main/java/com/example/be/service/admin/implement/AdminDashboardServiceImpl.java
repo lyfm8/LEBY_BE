@@ -8,16 +8,20 @@ import com.example.be.dto.response.dashboard.TopDifficultModuleDto;
 import com.example.be.dto.response.dashboard.UsersByMonthDto;
 import com.example.be.entity.content.ModuleTestAttempt;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
+import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
 import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.user.ERole;
+import com.example.be.exception.BaseException;
+import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.dashboard.AdminDashboardMapper;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.ModuleRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
 import com.example.be.repository.diagnostic.DiagnosticAttemptRepository;
+import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
 import com.example.be.service.admin.service.AdminDashboardService;
 import lombok.RequiredArgsConstructor;
@@ -26,10 +30,16 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Triển khai nghiệp vụ tổng hợp thống kê phân tích số liệu cho Quản trị viên (Admin Dashboard A01).
@@ -41,7 +51,10 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class AdminDashboardServiceImpl implements AdminDashboardService {
 
+    private static final List<Integer> DEFAULT_AIM_SCORES = List.of(450, 550, 650, 750, 850);
+
     private final UserRepository userRepository;
+    private final TargetProfileRepository targetProfileRepository;
     private final ModuleTestAttemptRepository moduleTestAttemptRepository;
     private final DiagnosticAttemptRepository diagnosticAttemptRepository;
     private final LearningPathRepository learningPathRepository;
@@ -51,30 +64,32 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     /**
      * Tổng hợp toàn bộ số liệu thống kê phân tích số liệu hệ thống cho Admin Dashboard.
      *
-     * @param timeRange Khoảng thời gian lọc ("all", "this_month", "30d", "7d")
+     * @param timeRange Khoảng thời gian lọc ("all", "today", "this_month", "30d", "7d", "custom")
+     * @param startDate Ngày bắt đầu (bắt buộc khi timeRange = "custom")
+     * @param endDate   Ngày kết thúc (bắt buộc khi timeRange = "custom")
      * @return AdminDashboardSummaryResponse DTO chứa dữ liệu tổng quan, tăng trưởng và hoạt động
      */
     @Override
-    public AdminDashboardSummaryResponse getDashboardSummary(String timeRange) {
+    public AdminDashboardSummaryResponse getDashboardSummary(String timeRange, LocalDate startDate, LocalDate endDate) {
         LocalDateTime now = LocalDateTime.now();
 
-        // Bước 1: Xác định mốc thời gian lọc dữ liệu theo tham số query
-        LocalDateTime filterStart = resolveFilterStartTime(timeRange, now);
+        // Bước 1: Xác định khoảng thời gian lọc dữ liệu theo tham số query (kèm kiểm tra startDate <= endDate)
+        DateRange dateRange = resolveDateRange(timeRange, startDate, endDate, now);
 
         // Bước 2: Tổng hợp 4 chỉ số KPI cốt lõi và 2 chỉ số quy mô
-        DashboardStatsDto stats = calculateStats(filterStart, now);
+        DashboardStatsDto stats = calculateStats(dateRange.start(), dateRange.end(), now);
 
         // Bước 3: Thống kê tăng trưởng 6 tháng gần nhất (Học viên mới & Lượt nộp bài thi)
         List<UsersByMonthDto> usersByMonth = calculateUsersByMonth(now);
 
-        // Bước 4: Thống kê tỷ lệ phân bố theo mốc điểm mục tiêu TOEIC (AIM)
-        List<AimDistributionDto> aimDistribution = calculateAimDistribution(stats.getTotalUsers());
+        // Bước 4: Thống kê tỷ lệ phân bố đầy đủ theo toàn bộ các mốc điểm mục tiêu TOEIC (AIM)
+        List<AimDistributionDto> aimDistribution = calculateAimDistribution();
 
         // Bước 5: Truy vấn Top 5 mô-đun có tỷ lệ thi trượt cao nhất (O(N) Pushdown)
         List<TopDifficultModuleDto> topDifficultModules = findTopDifficultModules();
 
-        // Bước 6: Tập hợp nhật ký các hoạt động mới nhất từ đa nguồn
-        List<RecentActivityDto> recentActivities = getRecentActivities(now);
+        // Bước 6: Tập hợp nhật ký các hoạt động mới nhất từ đa nguồn (lọc theo khoảng thời gian nếu có)
+        List<RecentActivityDto> recentActivities = getRecentActivities(dateRange.start(), dateRange.end(), now);
 
         return AdminDashboardSummaryResponse.builder()
                 .stats(stats)
@@ -86,28 +101,46 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     }
 
     /**
-     * Xác định thời điểm bắt đầu lọc dữ liệu theo tham số.
+     * Xác định khoảng thời gian [start, end] cho bộ lọc dashboard.
      */
-    private LocalDateTime resolveFilterStartTime(String timeRange, LocalDateTime now) {
+    private DateRange resolveDateRange(String timeRange, LocalDate startDate, LocalDate endDate, LocalDateTime now) {
         if (timeRange == null || "all".equalsIgnoreCase(timeRange)) {
-            return null;
+            return new DateRange(null, now);
+        }
+        if ("today".equalsIgnoreCase(timeRange)) {
+            return new DateRange(now.toLocalDate().atStartOfDay(), now);
         }
         if ("7d".equalsIgnoreCase(timeRange)) {
-            return now.minusDays(7);
+            return new DateRange(now.minusDays(7), now);
         }
         if ("30d".equalsIgnoreCase(timeRange)) {
-            return now.minusDays(30);
+            return new DateRange(now.minusDays(30), now);
         }
         if ("this_month".equalsIgnoreCase(timeRange)) {
-            return now.withDayOfMonth(1).withHour(0).withMinute(0).withSecond(0).withNano(0);
+            return new DateRange(now.withDayOfMonth(1).toLocalDate().atStartOfDay(), now);
         }
-        return null;
+        if ("custom".equalsIgnoreCase(timeRange)) {
+            if (startDate == null || endDate == null) {
+                throw new BaseException(
+                        ErrorCode.BAD_REQUEST,
+                        "Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc cho bộ lọc tùy chọn"
+                );
+            }
+            if (startDate.isAfter(endDate)) {
+                throw new BaseException(
+                        ErrorCode.BAD_REQUEST,
+                        "Ngày bắt đầu không được lớn hơn ngày kết thúc"
+                );
+            }
+            return new DateRange(startDate.atStartOfDay(), endDate.atTime(LocalTime.MAX));
+        }
+        return new DateRange(null, now);
     }
 
     /**
      * Tính toán các chỉ số KPI: Tăng trưởng học viên, Học viên Active, Tỷ lệ đỗ, Tỷ lệ hoàn thành lộ trình.
      */
-    private DashboardStatsDto calculateStats(LocalDateTime filterStart, LocalDateTime now) {
+    private DashboardStatsDto calculateStats(LocalDateTime filterStart, LocalDateTime filterEnd, LocalDateTime now) {
         // Tổng học viên toàn hệ thống (All-time Platform Size)
         long totalUsers = userRepository.countByRole(ERole.STUDENT);
 
@@ -133,8 +166,8 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         long totalTestsCompleted;
         long passTestsCount;
         if (filterStart != null) {
-            totalTestsCompleted = moduleTestAttemptRepository.countByIsSubmittedTrueAndSubmittedAtBetween(filterStart, now);
-            passTestsCount = moduleTestAttemptRepository.countByIsSubmittedTrueAndResultAndSubmittedAtBetween(ETestResult.PASS, filterStart, now);
+            totalTestsCompleted = moduleTestAttemptRepository.countByIsSubmittedTrueAndSubmittedAtBetween(filterStart, filterEnd);
+            passTestsCount = moduleTestAttemptRepository.countByIsSubmittedTrueAndResultAndSubmittedAtBetween(ETestResult.PASS, filterStart, filterEnd);
         } else {
             totalTestsCompleted = moduleTestAttemptRepository.countByIsSubmittedTrue();
             passTestsCount = moduleTestAttemptRepository.countByIsSubmittedTrueAndResult(ETestResult.PASS);
@@ -181,24 +214,48 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     }
 
     /**
-     * Thống kê phân bố học viên theo từng mốc mục tiêu AIM.
+     * Thống kê phân bố học viên đầy đủ theo tất cả mốc mục tiêu AIM trong hệ thống (bao gồm cả mốc có 0 học viên).
      */
-    private List<AimDistributionDto> calculateAimDistribution(long totalUsers) {
-        List<AimDistributionDto> distribution = new ArrayList<>();
+    private List<AimDistributionDto> calculateAimDistribution() {
         List<Object[]> rawCounts = userRepository.countUsersByAimTarget(ERole.STUDENT);
+        Map<Integer, Long> countByScore = new HashMap<>();
+        long totalAssigned = 0L;
 
         for (Object[] row : rawCounts) {
             if (row[0] != null) {
                 int aimScore = ((Number) row[0]).intValue();
                 long count = ((Number) row[1]).longValue();
-                double percent = adminDashboardMapper.calculatePercentage(count, totalUsers);
-
-                distribution.add(AimDistributionDto.builder()
-                        .aimName("AIM " + aimScore)
-                        .count(count)
-                        .percent(percent)
-                        .build());
+                countByScore.put(aimScore, count);
+                totalAssigned += count;
             }
+        }
+
+        // Ưu tiên lấy danh sách mốc AIM chuẩn từ bảng target_profiles theo thứ tự điểm tăng dần
+        List<TargetProfile> profiles = targetProfileRepository.findAllByOrderByTargetTotalScoreAsc();
+        Set<Integer> orderedScores = new LinkedHashSet<>();
+        if (profiles != null && !profiles.isEmpty()) {
+            for (TargetProfile profile : profiles) {
+                if (profile.getTargetTotalScore() != null) {
+                    orderedScores.add(profile.getTargetTotalScore());
+                }
+            }
+        } else {
+            orderedScores.addAll(DEFAULT_AIM_SCORES);
+        }
+
+        // Bảo toàn thêm các mốc điểm đang có học viên chọn (nếu có mốc ngoài danh sách mặc định)
+        countByScore.keySet().stream().sorted().forEach(orderedScores::add);
+
+        List<AimDistributionDto> distribution = new ArrayList<>();
+        for (Integer score : orderedScores) {
+            long count = countByScore.getOrDefault(score, 0L);
+            double percent = adminDashboardMapper.calculatePercentage(count, totalAssigned);
+
+            distribution.add(AimDistributionDto.builder()
+                    .aimName("AIM " + score)
+                    .count(count)
+                    .percent(percent)
+                    .build());
         }
         return distribution;
     }
@@ -222,7 +279,7 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     /**
      * Tập hợp 10 hoạt động gần nhất từ Module Test Attempt, Diagnostic Attempt và Đăng ký mới.
      */
-    private List<RecentActivityDto> getRecentActivities(LocalDateTime now) {
+    private List<RecentActivityDto> getRecentActivities(LocalDateTime filterStart, LocalDateTime filterEnd, LocalDateTime now) {
         List<RecentActivityDto> combined = new ArrayList<>();
 
         // 1. Lượt thi vượt ải gần nhất
@@ -243,11 +300,25 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
             combined.add(adminDashboardMapper.toActivityDto(user, now));
         }
 
+        // Lọc theo khoảng thời gian đã chọn (nếu không phải all-time)
+        if (filterStart != null) {
+            combined.removeIf(item -> {
+                LocalDateTime ts = item.getTimestamp();
+                return ts == null || ts.isBefore(filterStart) || ts.isAfter(filterEnd);
+            });
+        }
+
         // Sắp xếp giảm dần theo thời gian và lấy tối đa 10 sự kiện
         combined.sort(Comparator.comparing(RecentActivityDto::getTimestamp, Comparator.nullsLast(Comparator.reverseOrder())));
         if (combined.size() > 10) {
             return combined.subList(0, 10);
         }
         return combined;
+    }
+
+    /**
+     * Record nội bộ lưu cặp mốc thời gian [start, end] sau khi chuẩn hóa bộ lọc.
+     */
+    private record DateRange(LocalDateTime start, LocalDateTime end) {
     }
 }

@@ -1,12 +1,18 @@
 package com.example.be.mapper.user;
 
+import com.example.be.dto.response.user.LearningPathHistoryItemDto;
+import com.example.be.dto.response.user.LearningPathHistoryResponse;
 import com.example.be.dto.response.user.ProfileResponse;
 import com.example.be.dto.response.user.UserInfoResponse;
 import com.example.be.dto.response.user.UserSkillStatResponse;
 import com.example.be.dto.response.user.UserTargetResponse;
 import com.example.be.entity.ability.UserAbility;
+import com.example.be.entity.content.LearningPath;
+import com.example.be.entity.content.LearningPathItem;
 import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
+import com.example.be.enums.content.ELearningPathStatus;
+import com.example.be.enums.content.ELessonStatus;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -124,6 +130,74 @@ public class ProfileMapper {
                 .user(toUserInfoResponse(user))
                 .target(toUserTargetResponse(user))
                 .skills(skills != null ? skills : Collections.emptyList())
+                .build();
+    }
+
+    /**
+     * Chuyển đổi một LearningPath và danh sách LearningPathItem tương ứng sang DTO lịch sử lộ trình (UC15).
+     *
+     * @param path  Thực thể LearningPath đã nạp sẵn TargetProfile
+     * @param items Danh sách các chặng mô-đun thuộc lộ trình này theo thứ tự orderNo
+     * @return LearningPathHistoryResponse chứa thông tin tổng quan và danh sách mô-đun chi tiết
+     */
+    public LearningPathHistoryResponse toLearningPathHistoryResponse(
+            LearningPath path,
+            List<LearningPathItem> items
+    ) {
+        if (path == null) {
+            return null;
+        }
+        List<LearningPathItem> safeItems = items != null ? items : Collections.emptyList();
+        List<LearningPathHistoryItemDto> itemDtos = safeItems.stream()
+                .map(this::toLearningPathHistoryItemDto)
+                .toList();
+
+        int totalModules = safeItems.size();
+        int completedModules = (int) safeItems.stream()
+                .filter(i -> i.getStatus() == ELessonStatus.COMPLETED || Boolean.TRUE.equals(i.getIsCorrect()))
+                .count();
+
+        int progressPercent;
+        if (totalModules == 0) {
+            progressPercent = path.getStatus() == ELearningPathStatus.COMPLETED ? 100 : 0;
+        } else {
+            progressPercent = Math.min(100, Math.max(0, Math.round((completedModules * 100.0f) / totalModules)));
+        }
+
+        TargetProfile target = path.getTargetProfile();
+        return LearningPathHistoryResponse.builder()
+                .id(path.getId())
+                .version(path.getVersion())
+                .status(path.getStatus())
+                .targetTotalScore(target != null ? target.getTargetTotalScore() : null)
+                .targetDescription(target != null ? target.getDescription() : null)
+                .totalModules(totalModules)
+                .completedModules(completedModules)
+                .progressPercent(progressPercent)
+                .createdAt(path.getCreatedAt())
+                .updatedAt(path.getUpdatedAt())
+                .items(itemDtos)
+                .build();
+    }
+
+    /**
+     * Chuyển đổi một LearningPathItem sang LearningPathHistoryItemDto.
+     */
+    public LearningPathHistoryItemDto toLearningPathHistoryItemDto(LearningPathItem item) {
+        if (item == null) {
+            return null;
+        }
+        return LearningPathHistoryItemDto.builder()
+                .moduleId(item.getModule() != null ? item.getModule().getId() : null)
+                .moduleTitle(item.getModule() != null ? item.getModule().getTitle() : null)
+                .partName(item.getModule() != null && item.getModule().getPart() != null
+                        ? item.getModule().getPart().getName()
+                        : null)
+                .orderNo(item.getOrderNo())
+                .status(item.getStatus())
+                .progressPercent(item.getProgressPercent() != null ? item.getProgressPercent() : 0)
+                .isPassed(item.getIsCorrect())
+                .reason(item.getReason())
                 .build();
     }
 }

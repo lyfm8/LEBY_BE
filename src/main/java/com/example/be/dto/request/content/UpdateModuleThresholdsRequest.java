@@ -22,7 +22,7 @@ public class UpdateModuleThresholdsRequest {
     @Max(value = 100, message = "Điểm đỗ mặc định tối đa là 100")
     private Integer defaultPassScore;
 
-    @NotNull(message = "Tỷ lệ hoàn thành bài giảng tối thiểu không được để trống")
+    @NotNull(message = "Tỷ lệ hoàn thành không được để trống")
     @Min(value = 50, message = "Tỷ lệ hoàn thành tối thiểu là 50%")
     @Max(value = 100, message = "Tỷ lệ hoàn thành tối đa là 100%")
     private Integer requiredCompletionRate;

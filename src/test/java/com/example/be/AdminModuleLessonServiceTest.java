@@ -4,11 +4,15 @@ import com.example.be.dto.request.content.CreateLessonRequest;
 import com.example.be.dto.request.content.CreateModuleRequest;
 import com.example.be.dto.request.content.LessonScriptDto;
 import com.example.be.dto.request.content.SaveLessonScriptsRequest;
+import com.example.be.dto.request.content.UpdateModuleRequest;
 import com.example.be.dto.request.content.UpdateModuleThresholdsRequest;
 import com.example.be.dto.response.content.LessonDetailResponse;
 import com.example.be.dto.response.content.ModuleDetailResponse;
+import com.example.be.entity.ability.Ability;
 import com.example.be.entity.content.Lesson;
 import com.example.be.entity.content.Module;
+import com.example.be.entity.content.ModuleAbility;
+import com.example.be.entity.content.Part;
 import com.example.be.enums.content.ELessonType;
 import com.example.be.enums.content.EModuleStatus;
 import com.example.be.exception.BaseException;
@@ -35,14 +39,17 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -67,6 +74,10 @@ class AdminModuleLessonServiceTest {
     private LearningPathItemRepository learningPathItemRepository;
     @Mock
     private LessonScriptRepository lessonScriptRepository;
+    @Mock
+    private PracticeQuestionRepository practiceQuestionRepository;
+    @Mock
+    private QuestionRepository questionRepository;
     @Mock
     private MediaRepository mediaRepository;
     @Mock
@@ -211,5 +222,70 @@ class AdminModuleLessonServiceTest {
 
         assertNotNull(response);
         verify(lessonRepository).save(mockLesson);
+    }
+
+    @Test
+    @DisplayName("Cập nhật Module giữ nguyên bản ghi ModuleAbility cũ (In-Place Diff) và cho phép đổi PUBLISHED sang DRAFT")
+    void testUpdateModule_InPlaceAbilityDiffAndPublishToDraft_Success() {
+        Part part1 = new Part();
+        part1.setId(1L);
+        part1.setName("Part 1: Photographs");
+
+        Ability existingAbility = new Ability();
+        existingAbility.setId(10L);
+        existingAbility.setName("Human Actions");
+        existingAbility.setPart(part1);
+
+        Ability removedAbility = new Ability();
+        removedAbility.setId(11L);
+        removedAbility.setName("Objects & Places");
+        removedAbility.setPart(part1);
+
+        Ability addedAbility = new Ability();
+        addedAbility.setId(12L);
+        addedAbility.setName("Spatial Prepositions");
+        addedAbility.setPart(part1);
+
+        ModuleAbility keptLink = new ModuleAbility();
+        keptLink.setId(100L);
+        keptLink.setModule(mockModule);
+        keptLink.setAbility(existingAbility);
+
+        ModuleAbility removedLink = new ModuleAbility();
+        removedLink.setId(101L);
+        removedLink.setModule(mockModule);
+        removedLink.setAbility(removedAbility);
+
+        mockModule.setStatus(EModuleStatus.PUBLISHED);
+        mockModule.setPart(part1);
+        mockModule.setModuleAbilities(new ArrayList<>(List.of(keptLink, removedLink)));
+
+        UpdateModuleRequest request = UpdateModuleRequest.builder()
+                .title("TOEIC Part 1 Updated")
+                .type("THEORY")
+                .sequence(2)
+                .status(EModuleStatus.DRAFT)
+                .defaultPassScore(70)
+                .requiredCompletionRate(85)
+                .partId(1L)
+                .abilityIds(List.of(10L, 12L))
+                .descriptions("Mô tả mới cho mô-đun")
+                .build();
+
+        when(moduleRepository.findById(1L)).thenReturn(Optional.of(mockModule));
+        when(partRepository.findById(1L)).thenReturn(Optional.of(part1));
+        when(abilityRepository.findAllById(anyIterable())).thenReturn(List.of(existingAbility, addedAbility));
+        when(moduleRepository.save(any(Module.class))).thenReturn(mockModule);
+        when(lessonRepository.countByModuleId(1L)).thenReturn(0L);
+
+        ModuleDetailResponse response = adminModuleService.updateModule(1L, request);
+
+        assertNotNull(response);
+        assertEquals(EModuleStatus.DRAFT, mockModule.getStatus());
+        assertEquals("Mô tả mới cho mô-đun", mockModule.getDescriptions());
+        assertEquals(2, mockModule.getModuleAbilities().size());
+        // Đảm bảo liên kết cũ (id=100L) được giữ nguyên instance, không xóa rồi tạo mới gây trùng uk_module_ability
+        assertSame(keptLink, mockModule.getModuleAbilities().get(0));
+        assertEquals(12L, mockModule.getModuleAbilities().get(1).getAbility().getId());
     }
 }

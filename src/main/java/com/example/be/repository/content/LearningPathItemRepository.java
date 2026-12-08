@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -55,4 +56,20 @@ public interface LearningPathItemRepository extends JpaRepository<LearningPathIt
      * @return true nếu có ít nhất 1 học viên đang có module này trong lộ trình
      */
     boolean existsByModuleId(Long moduleId);
+
+    /**
+     * Nạp hàng loạt các chặng học (LearningPathItem) kèm Module và Part cho nhiều lộ trình
+     * trong đúng 1 truy vấn SQL để phục vụ tab Lịch sử lộ trình (UC15) không phát sinh N+1 Query.
+     *
+     * @param learningPathIds Tập hợp ID các lộ trình của học viên
+     * @return Danh sách LearningPathItem sắp xếp theo orderNo tăng dần
+     */
+    @Query("SELECT i FROM LearningPathItem i " +
+           "JOIN FETCH i.module m " +
+           "LEFT JOIN FETCH m.part p " +
+           "WHERE i.learningPath.id IN :learningPathIds " +
+           "ORDER BY i.orderNo ASC")
+    List<LearningPathItem> findByLearningPathIdInWithModuleAndPartOrderByOrderNoAsc(
+            @Param("learningPathIds") Collection<Long> learningPathIds
+    );
 }
