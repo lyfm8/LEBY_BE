@@ -27,6 +27,8 @@ import com.example.be.repository.content.ModuleAbilityRepository;
 import com.example.be.repository.content.ModuleRepository;
 import com.example.be.repository.content.PartRepository;
 import com.example.be.repository.media.MediaRepository;
+import com.example.be.repository.question.PracticeQuestionRepository;
+import com.example.be.repository.question.QuestionRepository;
 import com.example.be.service.admin.implement.AdminLessonServiceImpl;
 import com.example.be.service.admin.implement.AdminModuleServiceImpl;
 import com.example.be.service.media.service.MediaService;

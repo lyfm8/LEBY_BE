@@ -1,4 +1,4 @@
-package com.example.be.service.setting.implement;
+package com.example.be.service.admin.implement;
 
 import com.example.be.dto.request.setting.CreateTargetPartThresholdRequest;
 import com.example.be.dto.request.setting.UpdateTargetPartThresholdRequest;
@@ -36,7 +36,7 @@ import static org.mockito.Mockito.when;
  * Unit tests kiểm chứng quy tắc thứ tự nghiêm ngặt Ngưỡng mất gốc < Ngưỡng cận chuẩn < Ngưỡng đạt chuẩn (A08).
  */
 @ExtendWith(MockitoExtension.class)
-class TargetPartThresholdServiceImplTest {
+class AdminTargetPartThresholdServiceImplTest {
 
     @Mock
     private TargetPartThresholdRepository thresholdRepo;
@@ -47,11 +47,11 @@ class TargetPartThresholdServiceImplTest {
     @Mock
     private PartRepository partRepo;
 
-    private TargetPartThresholdServiceImpl service;
+    private AdminTargetPartThresholdServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new TargetPartThresholdServiceImpl(
+        service = new AdminTargetPartThresholdServiceImpl(
                 thresholdRepo,
                 profileRepo,
                 partRepo,
