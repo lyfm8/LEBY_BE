@@ -18,6 +18,7 @@ import com.example.be.entity.content.Module;
 import com.example.be.entity.content.ModuleTestAttempt;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.PartDiagnosticResult;
+import com.example.be.entity.setting.ToeicScoreConversion;
 import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
 import com.example.be.enums.content.EDashboardState;
@@ -25,15 +26,13 @@ import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.content.ELessonStatus;
 import com.example.be.enums.content.ELessonType;
 import com.example.be.enums.content.EModuleStatus;
-import com.example.be.enums.ability.ESection;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.dashboard.UserDashboardMapper;
-import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
+import com.example.be.service.examination.util.ToeicScoreCalculator;
 import com.example.be.repository.content.LearningPathItemRepository;
-import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonProgressRepository;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
@@ -41,8 +40,12 @@ import com.example.be.repository.diagnostic.DiagnosticAnswerRepository;
 import com.example.be.repository.diagnostic.DiagnosticAttemptRepository;
 import com.example.be.repository.diagnostic.PartDiagnosticResultRepository;
 import com.example.be.repository.question.DiagnosticTestQuestionRepository;
+import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.UserRepository;
+import com.example.be.service.roadmap.util.LearningPathAccessResolver;
 import com.example.be.service.dashboard.service.UserDashboardService;
+import com.example.be.service.examination.util.ToeicPartResolver;
+import com.example.be.service.roadmap.util.ModuleThresholdResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -78,25 +81,18 @@ import java.util.Set;
 public class UserDashboardServiceImpl implements UserDashboardService {
 
     private static final ZoneId VIETNAM_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final List<ELearningPathStatus> CURRENT_PATH_STATUSES = List.of(
-            ELearningPathStatus.ACTIVE,
-            ELearningPathStatus.COMPLETED
-    );
 
     private static final int WEEKLY_CHART_DAYS = 7;
     private static final int MAX_UPCOMING_MODULES = 4;
     private static final int MAX_UPCOMING_LESSONS = 4;
     private static final int MAX_RECENT_ACTIVITIES = 6;
     private static final int FULL_PROGRESS_PERCENT = 100;
-    private static final int FALLBACK_REQUIRED_COMPLETION_RATE = 80;
-    private static final int TOEIC_MAX_SCORE = 990;
-    private static final int TOEIC_SECTION_MAX_SCORE = 495;
+    private static final int LISTENING_PART_MAX = 4;
     private static final double SECONDS_PER_MINUTE = 60.0;
     private static final String MAINTENANCE_MESSAGE =
             "Mô-đun này đang được cập nhật học liệu. Bạn vui lòng quay lại sau hoặc xem các bài giảng khác.";
 
     private final UserRepository userRepository;
-    private final LearningPathRepository learningPathRepository;
     private final LearningPathItemRepository learningPathItemRepository;
     private final LessonRepository lessonRepository;
     private final LessonProgressRepository lessonProgressRepository;
@@ -105,7 +101,10 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     private final PartDiagnosticResultRepository partDiagnosticResultRepository;
     private final DiagnosticAnswerRepository diagnosticAnswerRepository;
     private final DiagnosticTestQuestionRepository diagnosticTestQuestionRepository;
-    private final DiagnosticResultMapper diagnosticResultMapper;
+    private final ToeicScoreConversionRepository toeicScoreConversionRepository;
+    private final LearningPathAccessResolver learningPathAccessResolver;
+    private final ModuleThresholdResolver moduleThresholdResolver;
+    private final ToeicScoreCalculator toeicScoreCalculator;
     private final UserDashboardMapper userDashboardMapper;
 
     /**
@@ -124,7 +123,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
                 ));
 
         // Bước 2: Nạp lộ trình hiện hành (ưu tiên ACTIVE, fallback COMPLETED) và toàn bộ lượt thi chẩn đoán/thi thử
-        Optional<LearningPath> currentPathOpt = resolveCurrentLearningPath(userId);
+        Optional<LearningPath> currentPathOpt = learningPathAccessResolver.findCurrentLearningPath(userId);
         List<DiagnosticAttempt> allDiagnosticAttempts = diagnosticAttemptRepository
                 .findAllByUserIdWithContextOrderByRecent(userId);
 
@@ -313,21 +312,6 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     }
 
     /**
-     * Xác định lộ trình hiện hành của học viên: ưu tiên lộ trình ACTIVE, fallback COMPLETED mới nhất.
-     */
-    private Optional<LearningPath> resolveCurrentLearningPath(Long userId) {
-        List<LearningPath> candidates = learningPathRepository
-                .findByUserIdAndStatusInOrderByVersionDescCreatedAtDesc(userId, CURRENT_PATH_STATUSES);
-        if (candidates.isEmpty()) {
-            return Optional.empty();
-        }
-        return candidates.stream()
-                .filter(lp -> lp.getStatus() == ELearningPathStatus.ACTIVE)
-                .findFirst()
-                .or(() -> Optional.of(candidates.get(0)));
-    }
-
-    /**
      * Tìm lượt thi chẩn đoán đầu vào (ETestType.DIAGNOSTIC) đã hoàn thành gần nhất.
      */
     private DiagnosticAttempt findLatestCompletedDiagnostic(List<DiagnosticAttempt> attempts) {
@@ -388,7 +372,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
         int answeredReading = 0;
 
         for (Object[] row : answerStats) {
-            boolean isListening = isListeningSection(row[1], row[2]);
+            boolean isListening = ToeicPartResolver.isListeningSection(row[1], row[2]);
             boolean isCorrect = Boolean.TRUE.equals(row[3]);
             if (isListening) {
                 answeredListening++;
@@ -410,7 +394,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
                     .countQuestionsByTestIdsAndSection(List.of(attempt.getDiagnosticTest().getId()));
             for (Object[] row : testQuestionStats) {
                 int count = row[3] != null ? ((Number) row[3]).intValue() : 0;
-                if (isListeningSection(row[1], row[2])) {
+                if (ToeicPartResolver.isListeningSection(row[1], row[2])) {
                     listeningTotal += count;
                 } else {
                     readingTotal += count;
@@ -425,36 +409,44 @@ public class UserDashboardServiceImpl implements UserDashboardService {
         }
 
         int totalQuestions = listeningTotal + readingTotal;
-        int totalCorrect = listeningCorrect + readingCorrect;
+        Map<Integer, ToeicScoreConversion> conversionMap = (totalQuestions > 0 || !partEvaluations.isEmpty())
+                ? ToeicScoreCalculator.toConversionMap(toeicScoreConversionRepository.findAll())
+                : Collections.emptyMap();
 
-        Integer predictedScore;
         Integer listeningScore;
         Integer readingScore;
+        Integer predictedScore;
         if (totalQuestions > 0) {
-            predictedScore = diagnosticResultMapper.calculateScaledToeicScore(
-                    totalCorrect, totalQuestions, TOEIC_MAX_SCORE
+            listeningScore = toeicScoreCalculator.resolveSectionScore(
+                    listeningCorrect, listeningTotal, true, conversionMap
             );
-            listeningScore = diagnosticResultMapper.calculateScaledToeicScore(
-                    listeningCorrect, listeningTotal, TOEIC_SECTION_MAX_SCORE
+            readingScore = toeicScoreCalculator.resolveSectionScore(
+                    readingCorrect, readingTotal, false, conversionMap
             );
-            readingScore = diagnosticResultMapper.calculateScaledToeicScore(
-                    readingCorrect, readingTotal, TOEIC_SECTION_MAX_SCORE
-            );
+            predictedScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
         } else if (!partEvaluations.isEmpty()) {
-            // Dự phòng khi không có bảng câu trả lời chi tiết: quy đổi trung bình % 7 Part sang thang 990
-            double avgPercent = partEvaluations.stream()
+            // Dự phòng khi không có bảng câu trả lời chi tiết: quy đổi trung bình % Part 1-4 (Nghe) và Part 5-7 (Đọc)
+            double listeningAvgPercent = partEvaluations.stream()
+                    .filter(pe -> pe.getPartNo() <= LISTENING_PART_MAX)
                     .mapToInt(UserDashboardPartEvalDto::getScorePercent)
                     .average()
                     .orElse(0.0);
-            predictedScore = diagnosticResultMapper.calculateScaledToeicScore(
-                    (int) Math.round(avgPercent), FULL_PROGRESS_PERCENT, TOEIC_MAX_SCORE
+            double readingAvgPercent = partEvaluations.stream()
+                    .filter(pe -> pe.getPartNo() > LISTENING_PART_MAX)
+                    .mapToInt(UserDashboardPartEvalDto::getScorePercent)
+                    .average()
+                    .orElse(0.0);
+            listeningScore = toeicScoreCalculator.resolveSectionScore(
+                    (int) Math.round(listeningAvgPercent), FULL_PROGRESS_PERCENT, true, conversionMap
             );
-            listeningScore = null;
-            readingScore = null;
+            readingScore = toeicScoreCalculator.resolveSectionScore(
+                    (int) Math.round(readingAvgPercent), FULL_PROGRESS_PERCENT, false, conversionMap
+            );
+            predictedScore = toeicScoreCalculator.calculateTotalScore(listeningScore, readingScore);
         } else {
-            predictedScore = 0;
-            listeningScore = 0;
-            readingScore = 0;
+            listeningScore = ToeicScoreCalculator.TOEIC_SECTION_MIN_SCORE;
+            readingScore = ToeicScoreCalculator.TOEIC_SECTION_MIN_SCORE;
+            predictedScore = ToeicScoreCalculator.TOEIC_MIN_SCORE;
         }
 
         return new DiagnosticScoreSnapshot(predictedScore, listeningScore, readingScore, partEvaluations);
@@ -507,9 +499,7 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     ) {
         Module module = currentItem.getModule();
         int itemProgressPercent = currentItem.getProgressPercent() != null ? currentItem.getProgressPercent() : 0;
-        int requiredCompletionRate = (module != null && module.getRequiredCompletionRate() != null)
-                ? module.getRequiredCompletionRate()
-                : FALLBACK_REQUIRED_COMPLETION_RATE;
+        int requiredCompletionRate = moduleThresholdResolver.resolveRequiredCompletionRate(module);
 
         // Ngoại lệ 7a: Nếu Quản trị viên tạm chuyển mô-đun sang DRAFT để bảo trì -> khóa vào học và thông báo rõ
         if (module == null || module.getStatus() != EModuleStatus.PUBLISHED) {
@@ -988,20 +978,6 @@ public class UserDashboardServiceImpl implements UserDashboardService {
     private boolean isCompletedAttempt(DiagnosticAttempt attempt) {
         return attempt.getStatus() == EAttemptStatus.SUBMITTED
                 || attempt.getStatus() == EAttemptStatus.TIMED_OUT;
-    }
-
-    private boolean isListeningSection(Object sectionObj, Object partNameObj) {
-        if (sectionObj instanceof ESection section) {
-            return section == ESection.LISTENING;
-        }
-        if (sectionObj != null && "LISTENING".equalsIgnoreCase(sectionObj.toString())) {
-            return true;
-        }
-        if (partNameObj != null) {
-            String name = partNameObj.toString();
-            return name.contains("1") || name.contains("2") || name.contains("3") || name.contains("4");
-        }
-        return false;
     }
 
     private LocalDateTime resolveLessonActivityTime(LessonProgress lp) {

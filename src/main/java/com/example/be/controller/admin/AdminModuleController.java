@@ -7,7 +7,7 @@ import com.example.be.dto.request.content.UpdateModuleRequest;
 import com.example.be.dto.request.content.UpdateModuleThresholdsRequest;
 import com.example.be.dto.response.content.ModuleDetailResponse;
 import com.example.be.dto.response.content.ModuleSummaryResponse;
-import com.example.be.service.content.service.AdminModuleService;
+import com.example.be.service.admin.service.AdminModuleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;

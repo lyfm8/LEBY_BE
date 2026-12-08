@@ -8,7 +8,8 @@ import com.example.be.entity.question.Question;
 import com.example.be.entity.question.QuestionMedia;
 import com.example.be.enums.ability.ESection;
 import com.example.be.enums.media.EMediaKind;
-import com.example.be.service.question.util.MediaKindResolver;
+import com.example.be.service.examination.util.ToeicPartResolver;
+import com.example.be.service.media.util.MediaKindResolver;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -35,10 +35,8 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class ExamQuestionMapper {
 
-    private static final Pattern PART_NUMBER_PATTERN = Pattern.compile("Part\\s*(\\d+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern OPTION_LABEL_PREFIX_PATTERN = Pattern.compile("^\\([A-Da-d]\\)\\s*");
     private static final int PART_READING_PASSAGE_START = 6;
-    private static final int DEFAULT_PART_NO = 1;
 
     private final ObjectMapper objectMapper;
 
@@ -164,6 +162,7 @@ public class ExamQuestionMapper {
 
     /**
      * Trích xuất ký hiệu đáp án (A/B/C/D) từ chuỗi JSON hoặc ký tự đơn.
+     * Hỗ trợ dạng chuỗi thô ("A"), chuỗi JSON ("\"A\"") hoặc object ({"key":"A"}, {"selected":"A"}, {"answer":"A"}).
      */
     public String extractAnswerKey(String jsonOrKey) {
         if (jsonOrKey == null) {
@@ -173,26 +172,33 @@ public class ExamQuestionMapper {
         if (trimmed.isEmpty()) {
             return null;
         }
-        if (!trimmed.startsWith("{")) {
+        if (!trimmed.startsWith("{") && !trimmed.startsWith("\"")) {
             return normalizeOptionKey(trimmed);
         }
         JsonNode node = parseJsonNode(trimmed);
         if (node == null) {
-            return null;
+            return trimmed.startsWith("{") ? null : normalizeOptionKey(trimmed);
         }
-        if (node.has("key") && !node.get("key").isNull()) {
-            String val = cleanBlankToNull(node.get("key").asText(""));
-            if (val != null) {
-                return normalizeOptionKey(val);
-            }
+        if (node.isTextual()) {
+            return normalizeOptionKey(node.asText(""));
         }
-        if (node.has("selected") && !node.get("selected").isNull()) {
-            String val = cleanBlankToNull(node.get("selected").asText(""));
-            if (val != null) {
-                return normalizeOptionKey(val);
-            }
-        }
-        return null;
+        String key = extractFirstText(node, "key", "selected", "answer");
+        return key != null ? normalizeOptionKey(key) : null;
+    }
+
+    /**
+     * Trích xuất danh sách phương án A/B/C/D từ chuỗi JSON {@code question_data}.
+     * Hỗ trợ cả dạng mảng object lẫn dạng map key-value.
+     */
+    public List<ExamOptionResponse> extractOptions(String rawQuestionData) {
+        return extractRawOptions(parseJsonNode(rawQuestionData));
+    }
+
+    /**
+     * Trích xuất giá trị text không rỗng đầu tiên khớp với một trong các tên trường từ chuỗi JSON.
+     */
+    public String extractFirstTextField(String rawJson, String... fieldNames) {
+        return extractFirstText(parseJsonNode(rawJson), fieldNames);
     }
 
     /**
@@ -240,20 +246,7 @@ public class ExamQuestionMapper {
      * Suy luận số thứ tự Part (1..7) từ tên Part hoặc ID của Part.
      */
     public int resolvePartNumber(Part part) {
-        if (part == null) {
-            return DEFAULT_PART_NO;
-        }
-        if (part.getName() != null) {
-            Matcher matcher = PART_NUMBER_PATTERN.matcher(part.getName());
-            if (matcher.find()) {
-                try {
-                    return Integer.parseInt(matcher.group(1));
-                } catch (NumberFormatException ignored) {
-                    // Fallback về ID bên dưới
-                }
-            }
-        }
-        return part.getId() != null ? part.getId().intValue() : DEFAULT_PART_NO;
+        return ToeicPartResolver.resolvePartNumber(part);
     }
 
     /**
@@ -266,7 +259,7 @@ public class ExamQuestionMapper {
         if (part != null && part.getSections() != null) {
             return part.getSections();
         }
-        return partNo <= 4 ? ESection.LISTENING : ESection.READING;
+        return ToeicPartResolver.isListeningPart(partNo) ? ESection.LISTENING : ESection.READING;
     }
 
     /**
@@ -370,7 +363,10 @@ public class ExamQuestionMapper {
         return null;
     }
 
-    private String findMediaUrlInList(List<QuestionMedia> medias, EMediaKind targetKind) {
+    /**
+     * Tìm URL tệp truyền thông đầu tiên khớp với {@link EMediaKind} trong danh sách {@link QuestionMedia}.
+     */
+    public String findMediaUrlInList(List<QuestionMedia> medias, EMediaKind targetKind) {
         if (medias == null || medias.isEmpty()) {
             return null;
         }
@@ -389,27 +385,57 @@ public class ExamQuestionMapper {
     }
 
     private List<ExamOptionResponse> extractRawOptions(JsonNode qData) {
-        if (qData == null || !qData.has("options") || !qData.get("options").isArray()) {
+        if (qData == null || !qData.has("options")) {
             return Collections.emptyList();
         }
+        JsonNode optionsNode = qData.get("options");
         List<ExamOptionResponse> options = new ArrayList<>();
-        for (JsonNode optNode : qData.get("options")) {
-            String key = optNode.has("key") ? optNode.get("key").asText("").trim().toUpperCase(Locale.ROOT) : "";
-            String text = optNode.has("text") ? optNode.get("text").asText("") : "";
-            if (!key.isEmpty()) {
-                options.add(ExamOptionResponse.builder()
-                        .key(key)
-                        .text(text)
-                        .build());
+        if (optionsNode.isArray()) {
+            for (JsonNode optNode : optionsNode) {
+                String key = optNode.has("key") ? optNode.get("key").asText("").trim().toUpperCase(Locale.ROOT) : "";
+                String text = optNode.has("text") ? optNode.get("text").asText("") : "";
+                if (!key.isEmpty()) {
+                    options.add(ExamOptionResponse.builder()
+                            .key(key)
+                            .text(text)
+                            .build());
+                }
             }
+        } else if (optionsNode.isObject()) {
+            optionsNode.properties().forEach(entry -> {
+                String key = entry.getKey() != null ? entry.getKey().trim().toUpperCase(Locale.ROOT) : "";
+                String text = entry.getValue() != null ? entry.getValue().asText("").trim() : "";
+                if (!key.isEmpty()) {
+                    options.add(ExamOptionResponse.builder()
+                            .key(key)
+                            .text(text)
+                            .build());
+                }
+            });
         }
         return options;
     }
 
     private QuestionExplanationResponse parseExplanation(String explanationJson) {
+        if (explanationJson == null || explanationJson.isBlank()) {
+            return null;
+        }
         JsonNode node = parseJsonNode(explanationJson);
         if (node == null || node.isNull()) {
-            return null;
+            return QuestionExplanationResponse.builder()
+                    .analysis(explanationJson.trim())
+                    .vocabulary(Collections.emptyList())
+                    .build();
+        }
+        if (node.isTextual()) {
+            String text = cleanBlankToNull(node.asText(""));
+            if (text == null) {
+                return null;
+            }
+            return QuestionExplanationResponse.builder()
+                    .analysis(text)
+                    .vocabulary(Collections.emptyList())
+                    .build();
         }
 
         List<QuestionVocabularyItemResponse> vocabulary = new ArrayList<>();
@@ -432,7 +458,7 @@ public class ExamQuestionMapper {
                 .transcript(extractText(node, "transcript"))
                 .translation(extractText(node, "translation"))
                 .clue(extractText(node, "clue"))
-                .analysis(extractText(node, "analysis"))
+                .analysis(extractFirstText(node, "analysis", "text", "detail"))
                 .vocabulary(vocabulary)
                 .build();
     }
@@ -454,6 +480,19 @@ public class ExamQuestionMapper {
             return null;
         }
         return cleanBlankToNull(node.get(fieldName).asText(""));
+    }
+
+    private String extractFirstText(JsonNode node, String... fieldNames) {
+        if (node == null || !node.isObject() || fieldNames == null) {
+            return null;
+        }
+        for (String fieldName : fieldNames) {
+            String value = extractText(node, fieldName);
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
     }
 
     private String cleanBlankToNull(String value) {

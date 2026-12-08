@@ -4,7 +4,7 @@ import com.example.be.common.ApiResponse;
 import com.example.be.dto.request.setting.BatchUpdateModuleThresholdRequest;
 import com.example.be.dto.response.setting.ModuleTargetThresholdResponse;
 import com.example.be.dto.response.setting.ModuleThresholdMatrixResponse;
-import com.example.be.service.setting.service.ModuleTargetThresholdService;
+import com.example.be.service.admin.service.AdminModuleTargetThresholdService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -29,7 +29,7 @@ import java.util.List;
 @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
 public class AdminModuleTargetThresholdController {
 
-    private final ModuleTargetThresholdService thresholdService;
+    private final AdminModuleTargetThresholdService thresholdService;
 
     @GetMapping("/matrix")
     public ApiResponse<ModuleThresholdMatrixResponse> getMatrix(@RequestParam(required = false) Long partId) {

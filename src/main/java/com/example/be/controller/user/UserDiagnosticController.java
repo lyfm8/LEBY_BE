@@ -12,7 +12,7 @@ import com.example.be.dto.response.diagnostic.DiagnosticRoomResponse;
 import com.example.be.dto.response.diagnostic.StartDiagnosticResponse;
 import com.example.be.entity.user.User;
 import com.example.be.security.Roles;
-import com.example.be.service.diagnostic.service.DiagnosticScoringService;
+import com.example.be.service.examination.service.DiagnosticScoringService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;

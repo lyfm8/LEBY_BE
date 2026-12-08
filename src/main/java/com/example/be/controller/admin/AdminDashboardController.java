@@ -3,7 +3,7 @@ package com.example.be.controller.admin;
 import com.example.be.common.ApiResponse;
 import com.example.be.dto.response.dashboard.AdminDashboardSummaryResponse;
 import com.example.be.security.Roles;
-import com.example.be.service.dashboard.service.AdminDashboardService;
+import com.example.be.service.admin.service.AdminDashboardService;
 import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;

@@ -19,7 +19,7 @@ import lombok.Setter;
 public class ToeicScoreConversion extends AbstractEntity {
 
     /**
-     * Số câu trả lời đúng (1 - 100 câu).
+     * Số câu trả lời đúng (0 - 100 câu).
      */
     @Column(nullable = false, unique = true)
     private Integer correctCount;

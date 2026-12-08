@@ -11,8 +11,8 @@ import com.example.be.dto.response.question.QuestionImportResultResponse;
 import com.example.be.dto.response.question.QuestionListItemResponse;
 import com.example.be.enums.ability.ESection;
 import com.example.be.security.Roles;
-import com.example.be.service.question.service.QuestionImportService;
-import com.example.be.service.question.service.QuestionService;
+import com.example.be.service.admin.service.AdminQuestionImportService;
+import com.example.be.service.admin.service.AdminQuestionService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -55,8 +55,8 @@ public class AdminQuestionController {
     private static final String TEMPLATE_FILENAME = "mau-import-cau-hoi-leby.xlsx";
     private static final String ERROR_REPORT_FILENAME = "bao-cao-loi-import-cau-hoi.xlsx";
 
-    private final QuestionService questionService;
-    private final QuestionImportService questionImportService;
+    private final AdminQuestionService questionService;
+    private final AdminQuestionImportService questionImportService;
 
     /**
      * Lấy danh sách câu hỏi gốc có phân trang và bộ lọc đa tiêu chí.

@@ -6,7 +6,7 @@ import com.example.be.dto.request.content.SaveModuleTestConfigRequest;
 import com.example.be.dto.response.content.ModuleTestConfigDetailResponse;
 import com.example.be.dto.response.content.ModuleTestOverviewItemResponse;
 import com.example.be.dto.response.content.ModuleTestQuestionItemResponse;
-import com.example.be.service.content.service.AdminModuleTestService;
+import com.example.be.service.admin.service.AdminModuleTestService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;

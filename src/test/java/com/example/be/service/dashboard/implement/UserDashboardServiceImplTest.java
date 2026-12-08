@@ -12,6 +12,7 @@ import com.example.be.entity.content.Part;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.DiagnosticTest;
 import com.example.be.entity.diagnostic.PartDiagnosticResult;
+import com.example.be.entity.setting.ToeicScoreConversion;
 import com.example.be.entity.user.TargetProfile;
 import com.example.be.entity.user.User;
 import com.example.be.enums.content.EDashboardState;
@@ -27,7 +28,9 @@ import com.example.be.enums.diagnostic.ETestType;
 import com.example.be.enums.user.ERole;
 import com.example.be.mapper.dashboard.AdminDashboardMapper;
 import com.example.be.mapper.dashboard.UserDashboardMapper;
-import com.example.be.mapper.diagnostic.DiagnosticResultMapper;
+import com.example.be.service.roadmap.util.LearningPathAccessResolver;
+import com.example.be.service.examination.util.ToeicScoreCalculator;
+import com.example.be.service.roadmap.util.ModuleThresholdResolver;
 import com.example.be.repository.content.LearningPathItemRepository;
 import com.example.be.repository.content.LearningPathRepository;
 import com.example.be.repository.content.LessonProgressRepository;
@@ -37,6 +40,7 @@ import com.example.be.repository.diagnostic.DiagnosticAnswerRepository;
 import com.example.be.repository.diagnostic.DiagnosticAttemptRepository;
 import com.example.be.repository.diagnostic.PartDiagnosticResultRepository;
 import com.example.be.repository.question.DiagnosticTestQuestionRepository;
+import com.example.be.repository.setting.ToeicScoreConversionRepository;
 import com.example.be.repository.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -86,6 +90,8 @@ class UserDashboardServiceImplTest {
     private DiagnosticAnswerRepository diagnosticAnswerRepository;
     @Mock
     private DiagnosticTestQuestionRepository diagnosticTestQuestionRepository;
+    @Mock
+    private ToeicScoreConversionRepository toeicScoreConversionRepository;
 
     private UserDashboardServiceImpl service;
 
@@ -93,11 +99,15 @@ class UserDashboardServiceImplTest {
     void setUp() {
         AdminDashboardMapper adminDashboardMapper = new AdminDashboardMapper();
         UserDashboardMapper userDashboardMapper = new UserDashboardMapper(adminDashboardMapper);
-        DiagnosticResultMapper diagnosticResultMapper = new DiagnosticResultMapper();
+        ToeicScoreCalculator toeicScoreCalculator = new ToeicScoreCalculator();
+        LearningPathAccessResolver learningPathAccessResolver = new LearningPathAccessResolver(
+                learningPathRepository,
+                learningPathItemRepository
+        );
+        ModuleThresholdResolver moduleThresholdResolver = new ModuleThresholdResolver(null);
 
         service = new UserDashboardServiceImpl(
                 userRepository,
-                learningPathRepository,
                 learningPathItemRepository,
                 lessonRepository,
                 lessonProgressRepository,
@@ -106,7 +116,10 @@ class UserDashboardServiceImplTest {
                 partDiagnosticResultRepository,
                 diagnosticAnswerRepository,
                 diagnosticTestQuestionRepository,
-                diagnosticResultMapper,
+                toeicScoreConversionRepository,
+                learningPathAccessResolver,
+                moduleThresholdResolver,
+                toeicScoreCalculator,
                 userDashboardMapper
         );
     }
@@ -176,6 +189,9 @@ class UserDashboardServiceImplTest {
         assertThat(result.getDashboardState()).isEqualTo(EDashboardState.SYNCING_ROADMAP);
         assertThat(result.getDiagnostic().getHasCompletedDiagnostic()).isTrue();
         assertThat(result.getDiagnostic().getLatestAttemptId()).isEqualTo(20L);
+        assertThat(result.getDiagnostic().getListeningScore()).isEqualTo(5);
+        assertThat(result.getDiagnostic().getReadingScore()).isEqualTo(5);
+        assertThat(result.getDiagnostic().getPredictedScore()).isEqualTo(10);
     }
 
     @Test
@@ -233,6 +249,11 @@ class UserDashboardServiceImplTest {
                         new Object[]{100L, ESection.LISTENING, "Part 1", 2L},
                         new Object[]{100L, ESection.READING, "Part 5", 2L}
                 ));
+        ToeicScoreConversion conv50 = new ToeicScoreConversion();
+        conv50.setCorrectCount(50);
+        conv50.setListeningScore(250);
+        conv50.setReadingScore(220);
+        when(toeicScoreConversionRepository.findAll()).thenReturn(List.of(conv50));
         when(learningPathItemRepository.findByLearningPathIdWithDetailsOrderByOrderNoAsc(40L))
                 .thenReturn(List.of(item1, item2));
         when(lessonProgressRepository.findAllByUserIdWithLessonAndModuleOrderByRecent(4L))
@@ -259,8 +280,10 @@ class UserDashboardServiceImplTest {
         assertThat(result.getStats().getIsStudiedToday()).isTrue();
         // Tổng thời gian: 600s + 300s + 1800s = 2700s = 45 phút
         assertThat(result.getStats().getTotalStudyMinutes()).isEqualTo(45);
-        // 2/4 câu đúng -> quy đổi thang 990 = 495 điểm
-        assertThat(result.getStats().getPredictedScore()).isEqualTo(495);
+        // Listening 1/2 (50% -> 250) + Reading 1/2 (50% -> 220) theo bảng ETS -> tổng 470 điểm
+        assertThat(result.getDiagnostic().getListeningScore()).isEqualTo(250);
+        assertThat(result.getDiagnostic().getReadingScore()).isEqualTo(220);
+        assertThat(result.getStats().getPredictedScore()).isEqualTo(470);
         assertThat(result.getStats().getCanTakeFullMockTest()).isFalse();
 
         // Kiểm tra mô-đun đang học và bài học gợi ý tiếp tục (lesson2 đang xem dở 33%)

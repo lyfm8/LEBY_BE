@@ -14,7 +14,7 @@ import com.example.be.mapper.user.TargetProfileMapper;
 import com.example.be.repository.diagnostic.DiagnosticAttemptRepository;
 import com.example.be.repository.user.TargetProfileRepository;
 import com.example.be.repository.user.UserRepository;
-import com.example.be.service.content.AdaptivePathGeneratorService;
+import com.example.be.service.adaptive.service.AdaptivePathGeneratorService;
 import com.example.be.service.user.service.UserTargetService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

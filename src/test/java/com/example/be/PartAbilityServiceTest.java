@@ -14,8 +14,8 @@ import com.example.be.repository.ability.AbilityRepository;
 import com.example.be.repository.content.PartRepository;
 import com.example.be.repository.question.QuestionAbilityRepository;
 import com.example.be.repository.question.QuestionRepository;
-import com.example.be.service.ability.implement.AbilityServiceImpl;
-import com.example.be.service.part.implement.PartServiceImpl;
+import com.example.be.service.admin.implement.AdminAbilityServiceImpl;
+import com.example.be.service.admin.implement.AdminPartServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,10 +48,10 @@ class PartAbilityServiceTest {
     private AbilityMapper abilityMapper = new AbilityMapper();
 
     @InjectMocks
-    private PartServiceImpl partService;
+    private AdminPartServiceImpl partService;
 
     @InjectMocks
-    private AbilityServiceImpl abilityService;
+    private AdminAbilityServiceImpl abilityService;
 
     private Part samplePart;
     private Ability sampleAbility;

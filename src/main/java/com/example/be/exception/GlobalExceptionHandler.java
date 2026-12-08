@@ -1,8 +1,9 @@
 package com.example.be.exception;
 
+import com.example.be.mapper.exception.ErrorResponseMapper;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -16,10 +17,6 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * Xử lý tập trung tất cả exception trong hệ thống.
  *
@@ -30,10 +27,11 @@ import java.util.Map;
  * 4. Generic fallback (Exception)
  *
  * Không expose stack trace, SQL, hoặc thông tin nhạy cảm cho client.
+ * Toàn bộ logic dựng DTO {@link ErrorResponse} được ủy quyền cho {@link ErrorResponseMapper}.
  *
  * Kiến trúc exception:
  * <pre>
- *   BaseException              → application / business exception
+ *   BaseException               → application / business exception
  *   Spring Validation Exception → GlobalExceptionHandler
  *   Spring MVC Exception        → GlobalExceptionHandler
  *   Database Exception          → GlobalExceptionHandler
@@ -42,7 +40,25 @@ import java.util.Map;
  */
 @Slf4j
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class GlobalExceptionHandler {
+
+    private static final String CODE_MESSAGE_NOT_READABLE = "MESSAGE_NOT_READABLE";
+    private static final String MSG_MESSAGE_NOT_READABLE = "Request body bị định dạng sai hoặc không thể đọc được";
+
+    private static final String CODE_DATA_INTEGRITY_VIOLATION = "DATA_INTEGRITY_VIOLATION";
+    private static final String MSG_DATA_INTEGRITY_VIOLATION = "Request xung đột với trạng thái hiện tại của tài nguyên";
+
+    private static final String CODE_FILE_TOO_LARGE = "FILE_TOO_LARGE";
+    private static final String MSG_FILE_TOO_LARGE = "Dung lượng tệp tải lên vượt quá giới hạn tối đa 20MB";
+
+    private static final String CODE_RESOURCE_NOT_FOUND = "RESOURCE_NOT_FOUND";
+    private static final String MSG_ENDPOINT_NOT_FOUND_PREFIX = "Không tìm thấy đường dẫn: ";
+
+    private static final String CODE_INTERNAL_SERVER_ERROR = "INTERNAL_SERVER_ERROR";
+    private static final String MSG_INTERNAL_SERVER_ERROR = "Lỗi không xác định.";
+
+    private final ErrorResponseMapper errorResponseMapper;
 
     // -----------------------------------------------------------------------
     // 1. BaseException — Application / Business Exception
@@ -74,15 +90,7 @@ public class GlobalExceptionHandler {
                 ex.getMessage()
         );
 
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(ex.getStatus().value())
-                .error(ex.getStatus().name())
-                .code(ex.getErrorCode().getCode())
-                .message(ex.getMessage())
-                .path(request.getRequestURI())
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toErrorResponse(ex, request.getRequestURI());
         return ResponseEntity.status(ex.getStatus()).body(body);
     }
 
@@ -101,23 +109,8 @@ public class GlobalExceptionHandler {
             MethodArgumentNotValidException ex,
             HttpServletRequest request) {
 
-        Map<String, String> fieldErrors = new HashMap<>();
-        ex.getBindingResult().getFieldErrors().forEach(error ->
-                fieldErrors.put(error.getField(), error.getDefaultMessage())
-        );
-
-        log.warn("[400] {} - Validation failed: {}", request.getRequestURI(), fieldErrors);
-
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.BAD_REQUEST.value())
-                .error(HttpStatus.BAD_REQUEST.name())
-                .code("VALIDATION_FAILED")
-                .message("Validation failed")
-                .path(request.getRequestURI())
-                .errors(fieldErrors)
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toValidationErrorResponse(ex, request.getRequestURI());
+        log.warn("[400] {} - Validation failed: {}", request.getRequestURI(), body.getErrors());
         return ResponseEntity.badRequest().body(body);
     }
 
@@ -130,28 +123,8 @@ public class GlobalExceptionHandler {
             ConstraintViolationException ex,
             HttpServletRequest request) {
 
-        Map<String, String> fieldErrors = new HashMap<>();
-        for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
-            String field = violation.getPropertyPath().toString();
-            // Lấy tên field ngắn gọn (bỏ tên method prefix)
-            if (field.contains(".")) {
-                field = field.substring(field.lastIndexOf('.') + 1);
-            }
-            fieldErrors.put(field, violation.getMessage());
-        }
-
-        log.warn("[400] {} - Constraint violation: {}", request.getRequestURI(), fieldErrors);
-
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.BAD_REQUEST.value())
-                .error(HttpStatus.BAD_REQUEST.name())
-                .code("VALIDATION_FAILED")
-                .message("Validation failed")
-                .path(request.getRequestURI())
-                .errors(fieldErrors)
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toValidationErrorResponse(ex, request.getRequestURI());
+        log.warn("[400] {} - Constraint violation: {}", request.getRequestURI(), body.getErrors());
         return ResponseEntity.badRequest().body(body);
     }
 
@@ -163,26 +136,8 @@ public class GlobalExceptionHandler {
             HandlerMethodValidationException ex,
             HttpServletRequest request) {
 
-        Map<String, String> fieldErrors = new HashMap<>();
-        ex.getParameterValidationResults().forEach(result -> {
-            String paramName = result.getMethodParameter().getParameterName();
-            result.getResolvableErrors().forEach(error ->
-                fieldErrors.put(paramName != null ? paramName : "parameter", error.getDefaultMessage())
-            );
-        });
-
-        log.warn("[400] {} - Handler method validation failed: {}", request.getRequestURI(), fieldErrors);
-
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.BAD_REQUEST.value())
-                .error(HttpStatus.BAD_REQUEST.name())
-                .code("VALIDATION_FAILED")
-                .message("Validation failed")
-                .path(request.getRequestURI())
-                .errors(fieldErrors)
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toValidationErrorResponse(ex, request.getRequestURI());
+        log.warn("[400] {} - Handler method validation failed: {}", request.getRequestURI(), body.getErrors());
         return ResponseEntity.badRequest().body(body);
     }
 
@@ -195,23 +150,8 @@ public class GlobalExceptionHandler {
             MethodArgumentTypeMismatchException ex,
             HttpServletRequest request) {
 
-        String message = String.format(
-                "Parameter '%s' should be of type '%s'",
-                ex.getName(),
-                ex.getRequiredType() != null ? ex.getRequiredType().getSimpleName() : "unknown"
-        );
-
-        log.warn("[400] {} - Type mismatch: {}", request.getRequestURI(), message);
-
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.BAD_REQUEST.value())
-                .error(HttpStatus.BAD_REQUEST.name())
-                .code("TYPE_MISMATCH")
-                .message(message)
-                .path(request.getRequestURI())
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toTypeMismatchErrorResponse(ex, request.getRequestURI());
+        log.warn("[400] {} - Type mismatch: {}", request.getRequestURI(), body.getMessage());
         return ResponseEntity.badRequest().body(body);
     }
 
@@ -225,15 +165,12 @@ public class GlobalExceptionHandler {
 
         log.warn("[400] {} - Message not readable: {}", request.getRequestURI(), ex.getMessage());
 
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.BAD_REQUEST.value())
-                .error(HttpStatus.BAD_REQUEST.name())
-                .code("MESSAGE_NOT_READABLE")
-                .message("Request body is malformed or cannot be read")
-                .path(request.getRequestURI())
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toErrorResponse(
+                HttpStatus.BAD_REQUEST,
+                CODE_MESSAGE_NOT_READABLE,
+                MSG_MESSAGE_NOT_READABLE,
+                request.getRequestURI()
+        );
         return ResponseEntity.badRequest().body(body);
     }
 
@@ -252,15 +189,12 @@ public class GlobalExceptionHandler {
 
         log.error("[409] {} - Data integrity violation: {}", request.getRequestURI(), ex.getMessage());
 
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.CONFLICT.value())
-                .error(HttpStatus.CONFLICT.name())
-                .code("DATA_INTEGRITY_VIOLATION")
-                .message("The request conflicts with the current state of the resource")
-                .path(request.getRequestURI())
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toErrorResponse(
+                HttpStatus.CONFLICT,
+                CODE_DATA_INTEGRITY_VIOLATION,
+                MSG_DATA_INTEGRITY_VIOLATION,
+                request.getRequestURI()
+        );
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
@@ -274,15 +208,12 @@ public class GlobalExceptionHandler {
 
         log.warn("[400] {} - Upload file size exceeded: {}", request.getRequestURI(), ex.getMessage());
 
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.BAD_REQUEST.value())
-                .error(HttpStatus.BAD_REQUEST.name())
-                .code("FILE_TOO_LARGE")
-                .message("Dung lượng tệp tải lên vượt quá giới hạn tối đa 20MB")
-                .path(request.getRequestURI())
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toErrorResponse(
+                HttpStatus.BAD_REQUEST,
+                CODE_FILE_TOO_LARGE,
+                MSG_FILE_TOO_LARGE,
+                request.getRequestURI()
+        );
         return ResponseEntity.badRequest().body(body);
     }
 
@@ -297,15 +228,12 @@ public class GlobalExceptionHandler {
 
         log.warn("[404] {} - Endpoint not found: {}", request.getRequestURI(), ex.getMessage());
 
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.NOT_FOUND.value())
-                .error(HttpStatus.NOT_FOUND.name())
-                .code("RESOURCE_NOT_FOUND")
-                .message("Endpoint not found: " + request.getRequestURI())
-                .path(request.getRequestURI())
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toErrorResponse(
+                HttpStatus.NOT_FOUND,
+                CODE_RESOURCE_NOT_FOUND,
+                MSG_ENDPOINT_NOT_FOUND_PREFIX + request.getRequestURI(),
+                request.getRequestURI()
+        );
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
@@ -325,15 +253,12 @@ public class GlobalExceptionHandler {
 
         log.error("[500] {} - Unexpected error: {}", request.getRequestURI(), ex.getMessage(), ex);
 
-        ErrorResponse body = ErrorResponse.builder()
-                .timestamp(LocalDateTime.now())
-                .status(HttpStatus.INTERNAL_SERVER_ERROR.value())
-                .error(HttpStatus.INTERNAL_SERVER_ERROR.name())
-                .code("INTERNAL_SERVER_ERROR")
-                .message("An unexpected error occurred. Please try again later.")
-                .path(request.getRequestURI())
-                .build();
-
+        ErrorResponse body = errorResponseMapper.toErrorResponse(
+                HttpStatus.INTERNAL_SERVER_ERROR,
+                CODE_INTERNAL_SERVER_ERROR,
+                MSG_INTERNAL_SERVER_ERROR,
+                request.getRequestURI()
+        );
         return ResponseEntity.internalServerError().body(body);
     }
 }
