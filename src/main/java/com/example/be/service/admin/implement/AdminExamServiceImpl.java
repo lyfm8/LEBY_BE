@@ -156,22 +156,25 @@ public class AdminExamServiceImpl implements AdminExamService {
         DiagnosticTest exam = diagnosticTestRepository.findById(id)
                 .orElseThrow(() -> new BaseException(ErrorCode.EXAM_NOT_FOUND, "Không tìm thấy đề thi ID: " + id));
 
-        // Bước 2: Kiểm tra xem đề thi đã từng có học viên làm bài chưa
+        // Bước 2: So sánh danh sách câu hỏi theo đúng thứ tự orderNo để phát hiện thay đổi chính xác
         boolean hasAttempts = diagnosticAttemptRepository.existsByDiagnosticTestId(id);
         List<Long> newQuestionIds = request.getQuestionIds() != null ? request.getQuestionIds() : Collections.emptyList();
+        List<Long> currentQuestionIds = exam.getTestQuestions().stream()
+                .sorted(Comparator.comparing(DiagnosticTestQuestion::getOrderNo, Comparator.nullsLast(Integer::compareTo)))
+                .map(tq -> tq.getQuestion().getId())
+                .toList();
+        boolean hasQuestionChanges = !currentQuestionIds.equals(newQuestionIds);
 
         // Nếu đã có lượt làm bài mà câu hỏi bị thay đổi -> Chặn tuyệt đối để đảm bảo toàn vẹn dữ liệu khảo thí
-        if (hasAttempts) {
-            List<Long> currentQuestionIds = exam.getTestQuestions().stream()
-                    .map(tq -> tq.getQuestion().getId())
-                    .toList();
-            if (!currentQuestionIds.equals(newQuestionIds)) {
-                throw new BaseException(ErrorCode.EXAM_IN_USE, "Đề thi đã có lượt làm bài, không thể thay đổi danh sách câu hỏi");
-            }
+        if (hasAttempts && hasQuestionChanges) {
+            throw new BaseException(ErrorCode.EXAM_IN_USE, "Đề thi đã có lượt làm bài, không thể thay đổi danh sách câu hỏi");
         }
 
-        // Bước 3: Kiểm tra hợp lệ nếu chuyển từ DRAFT sang Lưu hoàn tất (ARCHIVE)
+        // Bước 3: Kiểm tra hợp lệ trạng thái lưu (không hạ đề đang ACTIVE về DRAFT)
         boolean isDraft = Boolean.TRUE.equals(request.getIsDraft());
+        if (isDraft && exam.getExamStatus() == EExamStatus.ACTIVE) {
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Không thể chuyển đề thi đang hoạt động về bản nháp. Vui lòng lưu trữ đề trước.");
+        }
         if (!isDraft) {
             validateExamQuestionsForSave(request.getTestType(), newQuestionIds);
             if (exam.getExamStatus() == EExamStatus.DRAFT) {
@@ -195,9 +198,11 @@ public class AdminExamServiceImpl implements AdminExamService {
         }
         exam.setUpdatedBy(currentUsername != null ? currentUsername : "Admin");
 
-        // Bước 5: Cập nhật danh sách câu hỏi nếu chưa có attempt
-        if (!hasAttempts) {
+        // Bước 5: Chỉ xóa & gắn lại câu hỏi khi chưa có attempt và danh sách câu hỏi thực sự thay đổi.
+        // Gọi saveAndFlush sau clear để Hibernate chạy DELETE trước INSERT, tránh vi phạm UNIQUE (diagnostic_test_id, question_id).
+        if (!hasAttempts && hasQuestionChanges) {
             exam.getTestQuestions().clear();
+            diagnosticTestRepository.saveAndFlush(exam);
             attachQuestionsToExam(exam, newQuestionIds);
         }
 
@@ -213,10 +218,20 @@ public class AdminExamServiceImpl implements AdminExamService {
         DiagnosticTest exam = diagnosticTestRepository.findById(id)
                 .orElseThrow(() -> new BaseException(ErrorCode.EXAM_NOT_FOUND, "Không tìm thấy đề thi ID: " + id));
 
-        // Bước 2: Kiểm tra trạng thái hiện tại
+        // Bước 2: Kiểm tra trạng thái hiện tại & tính hợp lệ danh sách câu hỏi trước khi kích hoạt
         if (exam.getExamStatus() == EExamStatus.ACTIVE) {
             throw new BaseException(ErrorCode.EXAM_ALREADY_ACTIVE);
         }
+        if (exam.getExamStatus() == EExamStatus.DRAFT) {
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Không thể kích hoạt bản nháp. Vui lòng hoàn tất và lưu đề thi trước khi kích hoạt.");
+        }
+
+        List<Long> questionIds = exam.getTestQuestions() != null
+                ? exam.getTestQuestions().stream()
+                        .map(tq -> tq.getQuestion().getId())
+                        .toList()
+                : Collections.emptyList();
+        validateExamQuestionsForSave(exam.getTestType(), questionIds);
 
         // Bước 3: QUY TẮC ĐẶC THÙ ĐỀ CHẨN ĐOÁN
         // Chỉ được có duy nhất 1 đề Diagnostic ở trạng thái ACTIVE tại một thời điểm
