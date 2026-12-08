@@ -27,8 +27,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -113,8 +117,8 @@ public class AdminModuleServiceImpl implements AdminModuleService {
         // Bước 3: Cập nhật Entity thông qua ModuleMapper
         moduleMapper.updateEntity(module, request, part);
 
-        // Bước 4: Cập nhật quan hệ Many-to-Many với Ability qua collection quản lý của Module
-        // orphanRemoval = true sẽ tự động sinh lệnh DELETE các liên kết cũ và INSERT liên kết mới
+        // Bước 4: Đồng bộ quan hệ Many-to-Many với Ability theo cơ chế In-Place Diff
+        // Giữ nguyên các bản ghi ModuleAbility không đổi để tránh lỗi trùng UNIQUE KEY uk_module_ability khi Hibernate flush
         assignAbilitiesToModule(module, request.getAbilityIds());
 
         moduleRepository.save(module);
@@ -183,23 +187,43 @@ public class AdminModuleServiceImpl implements AdminModuleService {
                 .orElseThrow(() -> new BaseException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy Module với ID: " + id));
     }
 
+    /**
+     * Đồng bộ danh sách Ability gắn với Module theo cơ chế In-Place Diff:
+     * - Nạp hàng loạt Ability (1 query duy nhất) và kiểm tra ràng buộc Part trước khi thay đổi collection.
+     * - Giữ nguyên các bản ghi ModuleAbility còn được chọn, chỉ xóa bản ghi bị gỡ và thêm mới bản ghi chưa có,
+     *   tránh lỗi Hibernate chạy INSERT trước DELETE gây vi phạm UNIQUE KEY uk_module_ability.
+     */
     private void assignAbilitiesToModule(Module module, List<Long> abilityIds) {
         if (module.getModuleAbilities() == null) {
             module.setModuleAbilities(new ArrayList<>());
-        } else {
-            module.getModuleAbilities().clear();
         }
 
-        if (abilityIds == null || abilityIds.isEmpty()) {
+        Set<Long> requestedIds = new LinkedHashSet<>();
+        if (abilityIds != null) {
+            for (Long abilityId : abilityIds) {
+                if (abilityId != null) {
+                    requestedIds.add(abilityId);
+                }
+            }
+        }
+
+        if (requestedIds.isEmpty()) {
+            module.getModuleAbilities().clear();
             return;
         }
 
-        for (Long abilityId : abilityIds) {
-            // NOTE: Ném exception thay vì bỏ qua để tránh lưu Module với danh sách Ability thiếu — dễ gây nhầm lẫn cho admin
-            Ability ability = abilityRepository.findById(abilityId)
-                    .orElseThrow(() -> new BaseException(ErrorCode.RESOURCE_NOT_FOUND,
-                            "Không tìm thấy Ability với ID: " + abilityId));
-            // Siết ràng buộc phân cấp Part -> Module: Ability gắn vào Module phải thuộc đúng Part của Module đó
+        // Bước 1: Nạp hàng loạt toàn bộ Ability được yêu cầu và kiểm tra tồn tại + ràng buộc Part
+        Map<Long, Ability> abilityById = abilityRepository.findAllById(requestedIds).stream()
+                .collect(Collectors.toMap(Ability::getId, a -> a));
+
+        for (Long abilityId : requestedIds) {
+            Ability ability = abilityById.get(abilityId);
+            if (ability == null) {
+                throw new BaseException(
+                        ErrorCode.RESOURCE_NOT_FOUND,
+                        "Không tìm thấy năng lực với ID: " + abilityId
+                );
+            }
             if (module.getPart() != null
                     && (ability.getPart() == null || !module.getPart().getId().equals(ability.getPart().getId()))) {
                 throw new BaseException(
@@ -207,10 +231,27 @@ public class AdminModuleServiceImpl implements AdminModuleService {
                         "Kỹ năng '" + ability.getName() + "' không thuộc về phần thi " + module.getPart().getName()
                 );
             }
-            ModuleAbility moduleAbility = new ModuleAbility();
-            moduleAbility.setModule(module);
-            moduleAbility.setAbility(ability);
-            module.getModuleAbilities().add(moduleAbility);
+        }
+
+        // Bước 2: Gỡ các liên kết không còn nằm trong danh sách yêu cầu (orphanRemoval sẽ DELETE đúng các dòng này)
+        module.getModuleAbilities().removeIf(
+                ma -> ma.getAbility() == null || !requestedIds.contains(ma.getAbility().getId())
+        );
+
+        // Bước 3: Chỉ tạo và thêm mới các liên kết chưa tồn tại để không đụng UNIQUE KEY uk_module_ability
+        Set<Long> existingAbilityIds = module.getModuleAbilities().stream()
+                .map(ModuleAbility::getAbility)
+                .filter(Objects::nonNull)
+                .map(Ability::getId)
+                .collect(Collectors.toCollection(HashSet::new));
+
+        for (Long abilityId : requestedIds) {
+            if (!existingAbilityIds.contains(abilityId)) {
+                ModuleAbility moduleAbility = new ModuleAbility();
+                moduleAbility.setModule(module);
+                moduleAbility.setAbility(abilityById.get(abilityId));
+                module.getModuleAbilities().add(moduleAbility);
+            }
         }
     }
 }

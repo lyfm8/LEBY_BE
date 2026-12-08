@@ -3,6 +3,7 @@ package com.example.be.service.content.implement;
 import com.example.be.dto.request.content.CreateLessonRequest;
 import com.example.be.dto.request.content.PracticeQuestionItemDto;
 import com.example.be.dto.request.content.SavePracticeQuestionsRequest;
+import com.example.be.dto.request.content.UpdateLessonRequest;
 import com.example.be.dto.response.content.LessonDetailResponse;
 import com.example.be.dto.response.content.PracticeQuestionResponse;
 import com.example.be.entity.ability.Ability;
@@ -10,11 +11,13 @@ import com.example.be.entity.content.Lesson;
 import com.example.be.entity.content.Module;
 import com.example.be.entity.content.ModuleAbility;
 import com.example.be.entity.content.Part;
+import com.example.be.entity.media.Media;
 import com.example.be.entity.question.PracticeQuestion;
 import com.example.be.entity.question.Question;
 import com.example.be.enums.ability.ESection;
 import com.example.be.enums.content.ELessonType;
 import com.example.be.enums.content.EModuleStatus;
+import com.example.be.enums.media.EMediaStatus;
 import com.example.be.enums.question.EQuestionType;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
@@ -42,7 +45,9 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -251,6 +256,98 @@ class AdminLessonServiceImplTest {
                 .isInstanceOf(BaseException.class)
                 .extracting("errorCode")
                 .isEqualTo(ErrorCode.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("updateLesson thu hồi media cũ không còn tham chiếu và kích hoạt media mới")
+    void updateLesson_WhenVideoReplacedAndUnreferenced_ShouldReleaseOldAndConfirmNew() {
+        String oldUrl = "https://res.cloudinary.com/demo/video/upload/old.mp4";
+        String newUrl = "https://res.cloudinary.com/demo/video/upload/new.mp4";
+
+        Lesson lesson = createSampleLesson(20L, ESection.LISTENING);
+        lesson.setLessonType(ELessonType.VIDEO);
+        lesson.setVideoUrl(oldUrl);
+
+        Media oldMedia = new Media();
+        oldMedia.setPublicId("old-vid");
+        oldMedia.setSecureUrl(oldUrl);
+        oldMedia.setStatus(EMediaStatus.ACTIVE);
+
+        Media newMedia = new Media();
+        newMedia.setPublicId("new-vid");
+        newMedia.setSecureUrl(newUrl);
+        newMedia.setStatus(EMediaStatus.PENDING);
+        newMedia.setDuration(125.4);
+
+        UpdateLessonRequest request = new UpdateLessonRequest();
+        request.setTitle("Bài giảng đã thay video");
+        request.setOrderNo(1);
+        request.setStatus(EModuleStatus.PUBLISHED);
+        request.setLessonType(ELessonType.VIDEO);
+        request.setVideoUrl(newUrl);
+
+        when(lessonRepository.findById(20L)).thenReturn(Optional.of(lesson));
+        when(mediaRepository.findBySecureUrl(newUrl)).thenReturn(Optional.of(newMedia));
+        when(mediaRepository.findBySecureUrl(oldUrl)).thenReturn(Optional.of(oldMedia));
+        when(lessonRepository.existsMediaUrlReference(oldUrl, 20L)).thenReturn(false);
+        when(lessonScriptRepository.findByLessonIdOrderByOrderNoAsc(20L)).thenReturn(Collections.emptyList());
+        when(practiceQuestionRepository.findAllWithQuestionAndPartByLessonId(20L)).thenReturn(Collections.emptyList());
+
+        adminLessonService.updateLesson(20L, request);
+
+        verify(mediaService).confirmMedia(newMedia);
+        verify(mediaService).releaseMedia(oldMedia);
+        assertThat(lesson.getDurationSeconds()).isEqualTo(125);
+    }
+
+    @Test
+    @DisplayName("updateLesson không thu hồi media cũ nếu vẫn còn bài học khác đang sử dụng")
+    void updateLesson_WhenOldVideoStillReferencedByAnotherLesson_ShouldNotRelease() {
+        String sharedUrl = "https://res.cloudinary.com/demo/video/upload/shared.mp4";
+
+        Lesson lesson = createSampleLesson(21L, ESection.LISTENING);
+        lesson.setLessonType(ELessonType.VIDEO);
+        lesson.setVideoUrl(sharedUrl);
+
+        UpdateLessonRequest request = new UpdateLessonRequest();
+        request.setTitle("Bài giảng bỏ video dùng chung");
+        request.setOrderNo(1);
+        request.setStatus(EModuleStatus.PUBLISHED);
+        request.setLessonType(ELessonType.VIDEO);
+        request.setVideoUrl("");
+
+        when(lessonRepository.findById(21L)).thenReturn(Optional.of(lesson));
+        when(lessonRepository.existsMediaUrlReference(sharedUrl, 21L)).thenReturn(true);
+        when(lessonScriptRepository.findByLessonIdOrderByOrderNoAsc(21L)).thenReturn(Collections.emptyList());
+        when(practiceQuestionRepository.findAllWithQuestionAndPartByLessonId(21L)).thenReturn(Collections.emptyList());
+
+        adminLessonService.updateLesson(21L, request);
+
+        verify(mediaService, never()).releaseMedia(any(Media.class));
+    }
+
+    @Test
+    @DisplayName("deleteLesson thu hồi các media không còn bài học nào khác tham chiếu")
+    void deleteLesson_WhenMediaUnreferenced_ShouldReleaseMedia() {
+        String videoUrl = "https://res.cloudinary.com/demo/video/upload/deleted.mp4";
+
+        Lesson lesson = createSampleLesson(22L, ESection.LISTENING);
+        lesson.setLessonType(ELessonType.VIDEO);
+        lesson.setVideoUrl(videoUrl);
+
+        Media media = new Media();
+        media.setPublicId("deleted-vid");
+        media.setSecureUrl(videoUrl);
+        media.setStatus(EMediaStatus.ACTIVE);
+
+        when(lessonRepository.findById(22L)).thenReturn(Optional.of(lesson));
+        when(lessonRepository.existsMediaUrlReference(videoUrl, 22L)).thenReturn(false);
+        when(mediaRepository.findBySecureUrl(videoUrl)).thenReturn(Optional.of(media));
+
+        adminLessonService.deleteLesson(22L);
+
+        verify(lessonRepository).delete(lesson);
+        verify(mediaService).releaseMedia(media);
     }
 
     private Lesson createSampleLesson(Long id, ESection section) {

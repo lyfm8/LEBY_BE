@@ -140,5 +140,21 @@ public interface LessonRepository extends JpaRepository<Lesson, Long> {
             @Param("status") EModuleStatus status,
             @Param("lessonType") ELessonType lessonType
     );
+
+    /**
+     * Kiểm tra xem một URL media có còn đang được tham chiếu bởi bất kỳ bài học nào khác hay không
+     * trước khi thu hồi (releaseMedia) nhằm tránh xóa nhầm tệp đang dùng chung.
+     *
+     * @param url             Đường dẫn secureUrl của media cần kiểm tra
+     * @param excludeLessonId ID bài học vừa cập nhật hoặc vừa xóa cần loại trừ khỏi phạm vi kiểm tra
+     * @return true nếu vẫn còn ít nhất một bài học khác đang tham chiếu URL này
+     */
+    @Query("SELECT CASE WHEN COUNT(l.id) > 0 THEN true ELSE false END FROM Lesson l " +
+           "WHERE (:excludeLessonId IS NULL OR l.id <> :excludeLessonId) " +
+           "AND (l.videoUrl = :url OR l.audioUrl = :url OR l.imageUrl = :url)")
+    boolean existsMediaUrlReference(
+            @Param("url") String url,
+            @Param("excludeLessonId") Long excludeLessonId
+    );
 }
 
