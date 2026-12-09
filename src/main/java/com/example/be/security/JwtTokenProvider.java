@@ -203,7 +203,9 @@ public class JwtTokenProvider {
     private ResponseCookie buildCookie(String name, String value, int maxAgeSeconds) {
         return ResponseCookie.from(name, value)
                 .httpOnly(true)
-                .secure(false) // Đặt true khi deploy HTTPS (production)
+                // Đọc cờ Secure động từ file cấu hình thay vì ghi cứng false như trước.
+                // Ở local (HTTP) giá trị là false để test đăng nhập được; lên EC2 (HTTPS) sẽ là true để bảo vệ cookie.
+                .secure(cookieProperties.isSecure())
                 .sameSite("Strict")
                 .path("/")
                 .maxAge(maxAgeSeconds)
@@ -213,7 +215,9 @@ public class JwtTokenProvider {
     private ResponseCookie clearCookie(String name) {
         return ResponseCookie.from(name, "")
                 .httpOnly(true)
-                .secure(false)
+                // Lúc đăng xuất xóa cookie cũng phải đặt cờ Secure giống hệt lúc tạo cookie.
+                // Nếu lúc tạo là secure=true mà lúc xóa để false thì trình duyệt sẽ bỏ qua, không chịu xóa cookie cũ.
+                .secure(cookieProperties.isSecure())
                 .sameSite("Strict")
                 .path("/")
                 .maxAge(0)

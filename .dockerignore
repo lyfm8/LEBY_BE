@@ -1,0 +1,24 @@
+# File .dockerignore giống như .gitignore nhưng dành riêng cho lúc Docker đóng gói Image.
+# Những file/thư mục liệt kê bên dưới sẽ KHÔNG được copy vào Docker Image -> giúp build nhanh hơn và tránh lộ thông tin mật.
+
+# Bỏ thư mục target vì trong Dockerfile mình sẽ biên dịch lại file .jar sạch từ đầu bên trong Linux.
+target/
+
+# Rất quan trọng: tuyệt đối không để Docker copy file .env (chứa mật khẩu DB, JWT, Gmail) vào trong Image.
+# File .env thật chỉ nằm riêng trên máy chủ EC2 và được nạp vào lúc chạy container.
+.env
+.env.*
+
+# Bỏ lịch sử Git và thư mục cấu hình GitHub Actions vì ứng dụng Java khi chạy không cần mấy thứ này.
+.git/
+.github/
+
+# Bỏ file cấu hình của IDE (IntelliJ / VS Code) để Image gọn nhẹ.
+.idea/
+.vscode/
+*.iml
+
+# Bỏ file tài liệu Markdown và cấu hình deploy (file deploy chỉ dùng trên EC2, không cần nhét vào bên trong container Spring Boot).
+*.md
+deploy/
+docker-compose*.yml

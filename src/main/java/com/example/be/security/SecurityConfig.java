@@ -1,6 +1,8 @@
 package com.example.be.security;
 
 import lombok.RequiredArgsConstructor;
+// Dùng @Value để đọc giá trị cors.allowed-origins từ application.properties (hoặc biến môi trường .env) vào biến Java.
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -51,6 +53,11 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final SecurityExceptionHandler securityExceptionHandler;
 
+    // Đọc danh sách domain được phép gọi API từ cấu hình cors.allowed-origins (Spring tự tách chuỗi theo dấu phẩy thành List).
+    // Không đặt final vì trường này do Spring tự bơm giá trị qua @Value, không truyền qua constructor của @RequiredArgsConstructor.
+    @Value("${cors.allowed-origins}")
+    private List<String> allowedOrigins;
+
     /**
      * BCrypt PasswordEncoder với strength 10.
      * Dùng để hash password khi đăng ký và verify khi đăng nhập.
@@ -68,10 +75,13 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of(
-                "http://localhost:5173",  // Vite dev server (default)
-                "http://localhost:5174"  // Vite fallback port
-        ));
+        // Thay vì ghi cứng localhost:5173, 5174 trong code, đọc danh sách domain động từ cấu hình để dùng chung cho cả local lẫn server thật.
+        // Dùng trim() để cắt bỏ khoảng trắng thừa (phòng trường hợp gõ dư dấu cách trong file .env trên EC2) giúp tránh lỗi bị trình duyệt chặn CORS.
+        List<String> normalizedOrigins = allowedOrigins.stream()
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toList();
+        config.setAllowedOrigins(normalizedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setExposedHeaders(List.of("Content-Disposition"));
