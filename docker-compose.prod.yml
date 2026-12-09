@@ -1,0 +1,56 @@
+# File docker-compose.prod.yml dùng để chạy đồng bộ cả 3 container (Nginx + Backend + Frontend) trên máy chủ AWS EC2.
+# File này sẽ được GitHub Actions tự động copy sang thư mục ~/leby/ trên EC2 mỗi khi deploy.
+
+services:
+  # Service 1: Nginx Reverse Proxy ngoài cùng (duy nhất container này mở cổng 80 và 443 ra internet).
+  nginx:
+    # Dùng image Nginx chính chủ bản Alpine (nhẹ, tốn rất ít RAM).
+    image: nginx:alpine
+    # Tự động khởi động lại container nếu chẳng may bị lỗi hoặc khi máy chủ EC2 khởi động lại.
+    restart: always
+    # Ánh xạ cổng từ máy EC2 thật vào bên trong container Nginx ("cổng_EC2:cổng_container").
+    ports:
+      - "80:80"
+      - "443:443"
+    # Gắn (mount) file/thư mục từ máy EC2 vào container ở chế độ chỉ đọc (:ro = read-only cho an toàn):
+    volumes:
+      # Nạp file cấu hình Reverse Proxy của dự án đè lên cấu hình mặc định của Nginx.
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # Chia sẻ thư mục chứng chỉ SSL do Certbot tạo trên EC2 vào trong Nginx để bật ổ khóa xanh HTTPS.
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    # Yêu cầu Docker khởi động leby-be và leby-fe trước rồi mới khởi động nginx.
+    depends_on:
+      - leby-be
+      - leby-fe
+    # Cho nginx tham gia vào mạng nội bộ leby-net để gọi được http://leby-be:8080 và http://leby-fe:80 bằng tên.
+    networks:
+      - leby-net
+
+  # Service 2: Container Backend Spring Boot (không mở ports ra ngoài internet -> người ngoài không thể truy cập trực tiếp cổng 8080, bắt buộc đi qua Nginx).
+  leby-be:
+    # Kéo Docker Image mới nhất của Backend đã được GitHub Actions build và đẩy lên kho GHCR (tài khoản GitHub lyfm8).
+    image: ghcr.io/lyfm8/leby-be:latest
+    # Tự khởi động lại nếu container bị tắt đột ngột hoặc EC2 reboot.
+    restart: always
+    # Nạp toàn bộ 20 biến môi trường bảo mật từ file ~/leby/.env nằm riêng trên EC2 vào trong container Spring Boot.
+    env_file:
+      - .env
+    # Kết nối vào mạng nội bộ leby-net để Nginx chuyển tiếp request /api/ tới đây.
+    networks:
+      - leby-net
+
+  # Service 3: Container Frontend React (cũng nằm kín trong mạng nội bộ, chỉ tiếp nhận request đi qua Nginx ngoài cùng).
+  leby-fe:
+    # Kéo Docker Image mới nhất của Frontend đã được GitHub Actions của repo LEBY_FE build và đẩy lên kho GHCR.
+    image: ghcr.io/lyfm8/leby-fe:latest
+    # Tự khởi động lại khi container tắt hoặc EC2 reboot.
+    restart: always
+    # Kết nối vào mạng nội bộ leby-net để Nginx chuyển tiếp request giao diện web (/) tới đây.
+    networks:
+      - leby-net
+
+# Khai báo mạng nội bộ riêng cho dự án LEBY.
+# Các container nằm chung mạng bridge này có thể gọi lẫn nhau trực tiếp bằng tên service (leby-be, leby-fe) mà không cần biết IP nội bộ.
+networks:
+  leby-net:
+    driver: bridge
