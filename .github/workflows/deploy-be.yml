@@ -1,0 +1,112 @@
+# File kịch bản CI/CD tự động của GitHub Actions cho repo LEBY_BE.
+# Đặt đúng vị trí .github/workflows/ để GitHub tự nhận diện và chạy trên tab "Actions".
+
+# Tên hiển thị của pipeline này trong tab Actions trên GitHub.
+name: LEBY BE CI/CD to EC2
+
+# Quy định các sự kiện sẽ kích hoạt pipeline tự chạy:
+on:
+  # Khi có Pull Request mở vào nhánh main -> chỉ chạy phần CI (kiểm tra biên dịch code), chưa deploy lên server thật.
+  pull_request:
+    branches: [main]
+  # Khi code được push hoặc merge chính thức vào nhánh main -> chạy cả CI lẫn CD (build image và deploy lên EC2).
+  push:
+    branches: [main]
+  # Cho phép mình bấm nút "Run workflow" chạy tay ngay trên giao diện web GitHub bất cứ lúc nào cần deploy lại.
+  workflow_dispatch:
+
+# Cấp quyền tối thiểu cho token mặc định của GitHub Actions (GITHUB_TOKEN):
+permissions:
+  # Chỉ cần quyền đọc mã nguồn trong repo.
+  contents: read
+  # Cần quyền ghi vào Packages để đẩy Docker Image lên kho GHCR (ghcr.io).
+  packages: write
+
+jobs:
+  # =====================================================================
+  # JOB 1 (PHẦN CI): KIỂM TRA CODE JAVA CÓ BIÊN DỊCH THÀNH CÔNG KHÔNG
+  # =====================================================================
+  ci-be:
+    # Chạy trên máy ảo Ubuntu miễn phí do GitHub cung cấp.
+    runs-on: ubuntu-latest
+    steps:
+      # Bước 1: Tải mã nguồn mới nhất của repo về máy ảo GitHub Actions.
+      - uses: actions/checkout@v4
+
+      # Bước 2: Cài đặt Java 17 (Temurin) và bật cache thư mục .m2 của Maven để các lần chạy sau không phải tải lại thư viện.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      # Bước 3: Xóa ký tự xuống dòng Windows (\r) nếu có trong mvnw, cấp quyền chạy và biên dịch toàn bộ code chính + code test.
+      # Nếu có bất kỳ lỗi cú pháp hay thiếu import nào, job ci-be sẽ báo đỏ và CHẶN không cho chạy sang job build-and-deploy bên dưới.
+      - name: Compile BE
+        run: sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw test-compile -B
+
+  # =====================================================================
+  # JOB 2 (PHẦN CD): BUILD DOCKER IMAGE, ĐẨY LÊN GHCR VÀ DEPLOY LÊN EC2
+  # =====================================================================
+  build-and-deploy:
+    # Bắt buộc phải đợi job ci-be chạy xanh thành công thì job này mới được phép chạy.
+    needs: [ci-be]
+    # Điều kiện chạy: chỉ chạy khi đang ở nhánh main VÀ là hành động push/merge hoặc bấm chạy tay (không chạy khi mới mở Pull Request).
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # Chạy trên máy ảo Ubuntu miễn phí của GitHub.
+    runs-on: ubuntu-latest
+    steps:
+      # Bước 1: Tải mã nguồn về máy ảo để Docker build.
+      - uses: actions/checkout@v4
+
+      # Bước 2: Đăng nhập vào kho chứa Docker Image của GitHub (GHCR) bằng GITHUB_TOKEN tự động cấp sẵn.
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Bước 3: Dùng LEBY_BE/Dockerfile đóng gói Backend thành Docker Image và đẩy thẳng lên ghcr.io/lyfm8/leby-be:latest.
+      # Dùng context: . vì workflow này nằm ngay trong repo LEBY_BE.
+      - name: Build & Push BE Image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/leby-be:latest
+
+      # Bước 4: Dùng SCP (copy file qua SSH) đẩy 2 file cấu hình docker-compose.prod.yml và deploy/nginx/default.conf lên thư mục ~/leby của EC2.
+      # Các giá trị EC2_HOST, EC2_USER, EC2_SSH_KEY được đọc từ GitHub Repository Secrets (bảo mật, không lộ ra log).
+      - name: Copy Compose & Nginx config to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: "docker-compose.prod.yml,deploy/nginx/default.conf"
+          target: "~/leby"
+
+      # Bước 5: Tự động SSH vào máy chủ EC2 để kéo Image BE mới nhất về và khởi động lại container.
+      - name: Pull & Restart Containers on EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            # Đi vào thư mục dự án trên EC2 (nơi chứa .env, docker-compose.prod.yml và deploy/nginx/default.conf).
+            cd ~/leby
+            # Tải image Backend mới nhất vừa đẩy lên GHCR về máy EC2.
+            docker compose -f docker-compose.prod.yml pull leby-be
+            # Kiểm tra xem image Frontend (leby-fe) đã có trên GHCR chưa:
+            # - Nếu đã có rồi: kéo luôn bản mới (nếu có) và chạy đủ cả 3 container (leby-be, leby-fe, nginx).
+            # - Nếu đây là lần deploy đầu tiên mà bên FE chưa kịp push image: chỉ chạy trước leby-be để không bị lỗi Nginx thiếu host leby-fe.
+            if docker compose -f docker-compose.prod.yml pull leby-fe 2>/dev/null; then
+              docker compose -f docker-compose.prod.yml up -d --remove-orphans
+            else
+              docker compose -f docker-compose.prod.yml up -d --no-deps leby-be
+              echo "LEBY_BE da chay. Dang cho lan deploy dau tien cua LEBY_FE de khoi dong Nginx."
+            fi
+            # Xóa các image cũ không còn sử dụng để ổ cứng 20GB trên EC2 không bị đầy sau nhiều lần deploy.
+            docker image prune -f
