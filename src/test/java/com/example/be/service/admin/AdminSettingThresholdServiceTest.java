@@ -48,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -195,6 +196,43 @@ class AdminSettingThresholdServiceTest {
         assertEquals(1, responses.size());
         assertEquals(70, responses.get(0).getPassScore());
         assertEquals(10L, responses.get(0).getModuleId());
+    }
+
+    @Test
+    @DisplayName("batchUpsert: Gộp các mục trùng cặp (moduleId, targetProfileId) theo giá trị sau cùng để tránh trùng khóa")
+    void testBatchUpsert_DeduplicatesSameCellKeepingLastValue() {
+        ModuleThresholdItemDto deleteItem = ModuleThresholdItemDto.builder()
+                .moduleId(10L)
+                .targetProfileId(1L)
+                .passScore(null)
+                .build();
+        ModuleThresholdItemDto setItem = ModuleThresholdItemDto.builder()
+                .moduleId(10L)
+                .targetProfileId(1L)
+                .passScore(80)
+                .build();
+
+        BatchUpdateModuleThresholdRequest request = BatchUpdateModuleThresholdRequest.builder()
+                .items(List.of(deleteItem, setItem))
+                .build();
+
+        when(moduleThresholdRepo.findByModuleIdAndTargetProfileId(10L, 1L)).thenReturn(Optional.empty());
+        when(moduleRepo.findById(10L)).thenReturn(Optional.of(module1));
+        when(profileRepo.findById(1L)).thenReturn(Optional.of(profile550));
+
+        ModuleTargetThreshold savedEntity = new ModuleTargetThreshold();
+        savedEntity.setId(501L);
+        savedEntity.setModule(module1);
+        savedEntity.setTargetProfile(profile550);
+        savedEntity.setPassScore(80);
+        when(moduleThresholdRepo.save(any(ModuleTargetThreshold.class))).thenReturn(savedEntity);
+
+        List<ModuleTargetThresholdResponse> responses = moduleThresholdService.batchUpsert(request);
+
+        assertEquals(1, responses.size());
+        assertEquals(80, responses.get(0).getPassScore());
+        verify(moduleThresholdRepo, never()).deleteByModuleIdAndTargetProfileId(10L, 1L);
+        verify(moduleThresholdRepo).save(any(ModuleTargetThreshold.class));
     }
 
     // =========================================================================

@@ -34,7 +34,13 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Mapper chuyển đổi giữa Entity Question và các đối tượng DTO liên quan.
@@ -467,32 +473,88 @@ public class QuestionMapper {
     }
 
     private void attachAbilities(Question question, List<Ability> abilities) {
-        question.getQuestionAbilities().clear();
-        if (abilities != null) {
-            int order = 1;
-            for (Ability ability : abilities) {
-                QuestionAbility qa = new QuestionAbility();
-                qa.setQuestion(question);
-                qa.setAbility(ability);
-                qa.setOrderNo(order++);
-                qa.setPoints(1);
-                question.getQuestionAbilities().add(qa);
+        if (abilities == null || abilities.isEmpty()) {
+            question.getQuestionAbilities().clear();
+            return;
+        }
+
+        // Đồng bộ tại chỗ để tránh Hibernate flush INSERT trước DELETE gây trùng uk_question_ability
+        Set<Long> targetAbilityIds = abilities.stream()
+                .map(Ability::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        question.getQuestionAbilities().removeIf(
+                qa -> qa.getAbility() == null || !targetAbilityIds.contains(qa.getAbility().getId())
+        );
+
+        Map<Long, QuestionAbility> existingByAbilityId = new HashMap<>();
+        for (QuestionAbility existing : question.getQuestionAbilities()) {
+            if (existing.getAbility() != null && existing.getAbility().getId() != null) {
+                existingByAbilityId.put(existing.getAbility().getId(), existing);
             }
+        }
+
+        Set<Long> seenAbilityIds = new HashSet<>();
+        int order = 1;
+        for (Ability ability : abilities) {
+            if (ability == null || ability.getId() == null || !seenAbilityIds.add(ability.getId())) {
+                continue;
+            }
+            QuestionAbility existing = existingByAbilityId.get(ability.getId());
+            if (existing != null) {
+                existing.setOrderNo(order++);
+                continue;
+            }
+            QuestionAbility qa = new QuestionAbility();
+            qa.setQuestion(question);
+            qa.setAbility(ability);
+            qa.setOrderNo(order++);
+            qa.setPoints(1);
+            question.getQuestionAbilities().add(qa);
         }
     }
 
     private void attachMedias(Question question, List<Media> medias) {
-        question.getQuestionMedias().clear();
-        if (medias != null) {
-            int order = 1;
-            for (Media media : medias) {
-                QuestionMedia qm = QuestionMedia.builder()
-                        .question(question)
-                        .media(media)
-                        .orderNo(order++)
-                        .build();
-                question.getQuestionMedias().add(qm);
+        if (medias == null || medias.isEmpty()) {
+            question.getQuestionMedias().clear();
+            return;
+        }
+
+        // Đồng bộ tại chỗ để tránh Hibernate flush INSERT trước DELETE gây trùng uk_question_media
+        Set<Long> targetMediaIds = medias.stream()
+                .map(Media::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        question.getQuestionMedias().removeIf(
+                qm -> qm.getMedia() == null || !targetMediaIds.contains(qm.getMedia().getId())
+        );
+
+        Map<Long, QuestionMedia> existingByMediaId = new HashMap<>();
+        for (QuestionMedia existing : question.getQuestionMedias()) {
+            if (existing.getMedia() != null && existing.getMedia().getId() != null) {
+                existingByMediaId.put(existing.getMedia().getId(), existing);
             }
+        }
+
+        Set<Long> seenMediaIds = new HashSet<>();
+        int order = 1;
+        for (Media media : medias) {
+            if (media == null || media.getId() == null || !seenMediaIds.add(media.getId())) {
+                continue;
+            }
+            QuestionMedia existing = existingByMediaId.get(media.getId());
+            if (existing != null) {
+                existing.setOrderNo(order++);
+                continue;
+            }
+            QuestionMedia qm = QuestionMedia.builder()
+                    .question(question)
+                    .media(media)
+                    .orderNo(order++)
+                    .build();
+            question.getQuestionMedias().add(qm);
         }
     }
 

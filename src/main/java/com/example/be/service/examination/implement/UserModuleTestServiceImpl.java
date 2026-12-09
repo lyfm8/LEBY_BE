@@ -237,8 +237,12 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
                         (first, second) -> first
                 ));
 
-        List<ModuleTestAnswer> toSave = new ArrayList<>();
+        // Gom theo questionId bằng LinkedHashMap để tránh tạo 2 entity mới khi client gửi trùng câu trong cùng batch
+        Map<Long, ModuleTestAnswer> stagedByQuestionId = new LinkedHashMap<>();
         for (SaveModuleTestDraftRequest.DraftAnswerItem item : request.getAnswers()) {
+            if (item == null || item.getQuestionId() == null) {
+                continue;
+            }
             ModuleTestQuestionSnapshotItem snap = snapByQuestionId.get(item.getQuestionId());
             Question question = questionById.get(item.getQuestionId());
             if (snap == null || question == null) {
@@ -252,7 +256,10 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
             String originalCorrect = examQuestionMapper.extractAnswerKey(question.getCorrectAnswer());
             boolean isCorrect = originalSelected != null && originalSelected.equalsIgnoreCase(originalCorrect);
 
-            ModuleTestAnswer answer = existingByQuestionId.getOrDefault(item.getQuestionId(), new ModuleTestAnswer());
+            ModuleTestAnswer answer = stagedByQuestionId.get(question.getId());
+            if (answer == null) {
+                answer = existingByQuestionId.getOrDefault(question.getId(), new ModuleTestAnswer());
+            }
             answer.setModuleTestAttempt(attempt);
             answer.setQuestion(question);
             answer.setOrderNo(snap.getOrderNo());
@@ -262,11 +269,11 @@ public class UserModuleTestServiceImpl implements UserModuleTestService {
             answer.setUserAnswer(ExamAnswerJsonFormatter.toSelectedAnswerJson(originalSelected));
             answer.setIsCorrect(isCorrect);
             answer.setIsFlagged(Boolean.TRUE.equals(item.getIsFlagged()));
-            toSave.add(answer);
+            stagedByQuestionId.put(question.getId(), answer);
         }
 
-        if (!toSave.isEmpty()) {
-            moduleTestAnswerRepository.saveAll(toSave);
+        if (!stagedByQuestionId.isEmpty()) {
+            moduleTestAnswerRepository.saveAll(new ArrayList<>(stagedByQuestionId.values()));
         }
     }
 

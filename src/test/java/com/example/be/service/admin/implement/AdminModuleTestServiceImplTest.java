@@ -255,7 +255,7 @@ class AdminModuleTestServiceImplTest {
         List<ModuleTestQuestionItemResponse> picked = service.autoSelectQuestions(1L, request);
 
         assertThat(picked).hasSize(2);
-        assertThat(picked).allMatch(ModuleTestQuestionItemResponse::isMatchingAbility);
+        assertThat(picked).allMatch(item -> Boolean.TRUE.equals(item.getIsMatchingAbility()));
     }
 
     @Test

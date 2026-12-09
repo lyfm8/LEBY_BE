@@ -550,4 +550,46 @@ class UserMockExamServiceImplTest {
         assertThat(review.getAttemptId()).isEqualTo(303L);
         assertThat(review.getExamTag()).isEqualTo(EExamTag.PRACTICE);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void saveDraftAnswers_duplicateQuestionIdsInBatch_mergesIntoSingleAnswer() {
+        DiagnosticAttempt inProgress = new DiagnosticAttempt();
+        inProgress.setId(304L);
+        inProgress.setUser(student);
+        inProgress.setDiagnosticTest(practiceTest);
+        inProgress.setStatus(EAttemptStatus.IN_PROGRESS);
+
+        DiagnosticTestQuestion link1 = new DiagnosticTestQuestion();
+        link1.setOrderNo(1);
+        link1.setQuestion(qListening);
+
+        when(diagnosticAttemptRepo.findByIdWithContext(304L)).thenReturn(Optional.of(inProgress));
+        when(diagnosticTestQuestionRepo.findAllByDiagnosticTestIdOrderByOrderNoAsc(10L))
+                .thenReturn(List.of(link1));
+        when(diagnosticAnswerRepo.findByDiagnosticAttemptIdWithQuestion(304L))
+                .thenReturn(Collections.emptyList());
+
+        SaveMockExamDraftRequest.DraftAnswerItem first = new SaveMockExamDraftRequest.DraftAnswerItem();
+        first.setQuestionId(101L);
+        first.setSelectedOption("B");
+        first.setIsFlagged(false);
+
+        SaveMockExamDraftRequest.DraftAnswerItem second = new SaveMockExamDraftRequest.DraftAnswerItem();
+        second.setQuestionId(101L);
+        second.setSelectedOption("A");
+        second.setIsFlagged(true);
+
+        SaveMockExamDraftRequest req = new SaveMockExamDraftRequest();
+        req.setAttemptId(304L);
+        req.setAnswers(List.of(first, second));
+
+        service.saveDraftAnswers(1L, req);
+
+        ArgumentCaptor<List<DiagnosticAnswer>> captor = ArgumentCaptor.forClass(List.class);
+        verify(diagnosticAnswerRepo).saveAll(captor.capture());
+        assertThat(captor.getValue()).hasSize(1);
+        assertThat(captor.getValue().get(0).getUserAnswer()).contains("A");
+        assertThat(captor.getValue().get(0).getIsFlagged()).isTrue();
+    }
 }

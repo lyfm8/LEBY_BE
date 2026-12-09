@@ -987,15 +987,27 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
                 .filter(r -> r.getAbility() != null)
                 .collect(Collectors.toMap(r -> r.getAbility().getId(), r -> r));
 
-        // Xóa snapshot UserAbility cũ của học viên trước khi ghi kết quả chẩn đoán mới nhất
+        // Nạp snapshot UserAbility hiện có để đồng bộ tại chỗ theo khóa (partId, abilityId),
+        // tránh Hibernate flush INSERT trước DELETE gây trùng UNIQUE uk_user_ability_part khi học viên thi lại.
         List<UserAbility> existingAbilities = userAbilityRepo.findByUserIdWithDetails(attempt.getUser().getId());
-        if (!existingAbilities.isEmpty()) {
-            userAbilityRepo.deleteAll(existingAbilities);
+        Map<String, UserAbility> existingByKey = new LinkedHashMap<>();
+        List<UserAbility> abilitiesToDelete = new ArrayList<>();
+        for (UserAbility existing : existingAbilities) {
+            if (existing.getPart() != null && existing.getAbility() != null) {
+                String key = existing.getPart().getId() + ":" + existing.getAbility().getId();
+                UserAbility previous = existingByKey.putIfAbsent(key, existing);
+                if (previous != null) {
+                    abilitiesToDelete.add(existing);
+                }
+            } else {
+                abilitiesToDelete.add(existing);
+            }
         }
 
         Map<Long, DiagnosticAnswer> answerByQuestionId = answers.stream()
                 .collect(Collectors.toMap(a -> a.getQuestion().getId(), a -> a, (first, second) -> first));
 
+        Set<String> matchedKeys = new HashSet<>();
         List<UserAbility> userAbilitiesToSave = new ArrayList<>();
 
         for (PartDiagnosticResult partResult : partResults) {
@@ -1033,15 +1045,31 @@ public class DiagnosticScoringServiceImpl implements DiagnosticScoringService {
                     status = accuracyRate < cutoff ? EAbilityStatus.WEAK : EAbilityStatus.STABLE;
                 }
 
-                UserAbility userAbility = new UserAbility();
-                userAbility.setUser(attempt.getUser());
-                userAbility.setAbility(buildAbilityRef(abilityId, stat.abilityObj));
-                userAbility.setPart(partRepo.getReferenceById(partId));
+                String key = partId + ":" + abilityId;
+                matchedKeys.add(key);
+                UserAbility existing = existingByKey.get(key);
+                UserAbility userAbility = existing != null ? existing : new UserAbility();
+                if (existing == null) {
+                    userAbility.setUser(attempt.getUser());
+                    userAbility.setAbility(buildAbilityRef(abilityId, stat.abilityObj));
+                    userAbility.setPart(partRepo.getReferenceById(partId));
+                }
                 userAbility.setStatus(status);
                 userAbility.setAccuracyRate(accuracyRate);
                 userAbility.setEvidenceCount(stat.totalQuestions);
                 userAbilitiesToSave.add(userAbility);
             }
+        }
+
+        // Xóa trước các snapshot Ability không còn xuất hiện trong lần chẩn đoán mới (flush ngay để bảo đảm thứ tự DELETE -> INSERT)
+        for (Map.Entry<String, UserAbility> entry : existingByKey.entrySet()) {
+            if (!matchedKeys.contains(entry.getKey())) {
+                abilitiesToDelete.add(entry.getValue());
+            }
+        }
+        if (!abilitiesToDelete.isEmpty()) {
+            userAbilityRepo.deleteAll(abilitiesToDelete);
+            userAbilityRepo.flush();
         }
 
         // Lưu hàng loạt 1 lần (Batch Save) thay vì gọi save() lẻ trong vòng lặp để tối ưu hiệu năng ghi DB

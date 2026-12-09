@@ -2,6 +2,7 @@ package com.example.be.dto.response.moduletest;
 
 import com.example.be.enums.ability.ESection;
 import com.example.be.enums.question.EQuestionType;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -33,6 +34,7 @@ public class ModuleTestQuestionItemResponse {
     private String parentName;
     private List<Long> abilityIds;
     private List<String> abilityNames;
-    private boolean isMatchingAbility;
+    @JsonProperty("isMatchingAbility")
+    private Boolean isMatchingAbility;
     private boolean hasAttemptHistory;
 }

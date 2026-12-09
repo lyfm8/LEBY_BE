@@ -67,6 +67,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -350,8 +351,12 @@ public class UserMockExamServiceImpl implements UserMockExamService {
         // Bước 2: Tải sẵn các bản ghi nháp đã có trên DB để cập nhật tại chỗ (tránh vi phạm UNIQUE uk_diagnostic_answer)
         Map<Long, DiagnosticAnswer> existingByQuestionId = indexAttemptAnswersByQuestionId(attempt.getId());
 
-        List<DiagnosticAnswer> toSave = new ArrayList<>();
+        // Gom theo questionId bằng LinkedHashMap để tránh tạo 2 entity mới khi client gửi trùng câu trong cùng batch
+        Map<Long, DiagnosticAnswer> stagedByQuestionId = new LinkedHashMap<>();
         for (SaveMockExamDraftRequest.DraftAnswerItem item : request.getAnswers()) {
+            if (item == null || item.getQuestionId() == null) {
+                continue;
+            }
             Question question = questionMap.get(item.getQuestionId());
             if (question == null) {
                 continue;
@@ -361,17 +366,20 @@ public class UserMockExamServiceImpl implements UserMockExamService {
             String correctKey = examQuestionMapper.extractAnswerKey(question.getCorrectAnswer());
             boolean isCorrect = normalizedOption != null && normalizedOption.equalsIgnoreCase(correctKey);
 
-            DiagnosticAnswer answer = existingByQuestionId.getOrDefault(question.getId(), new DiagnosticAnswer());
+            DiagnosticAnswer answer = stagedByQuestionId.get(question.getId());
+            if (answer == null) {
+                answer = existingByQuestionId.getOrDefault(question.getId(), new DiagnosticAnswer());
+            }
             answer.setDiagnosticAttempt(attempt);
             answer.setQuestion(question);
             answer.setUserAnswer(ExamAnswerJsonFormatter.toSelectedAnswerJson(normalizedOption));
             answer.setIsCorrect(isCorrect);
             answer.setIsFlagged(Boolean.TRUE.equals(item.getIsFlagged()));
-            toSave.add(answer);
+            stagedByQuestionId.put(question.getId(), answer);
         }
 
-        if (!toSave.isEmpty()) {
-            diagnosticAnswerRepo.saveAll(toSave);
+        if (!stagedByQuestionId.isEmpty()) {
+            diagnosticAnswerRepo.saveAll(new ArrayList<>(stagedByQuestionId.values()));
         }
     }
 
