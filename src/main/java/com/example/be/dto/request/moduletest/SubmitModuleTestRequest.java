@@ -1,4 +1,4 @@
-package com.example.be.dto.request.exam;
+package com.example.be.dto.request.moduletest;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;

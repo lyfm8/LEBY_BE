@@ -1,10 +1,10 @@
 package com.example.be.service.admin.implement;
 
-import com.example.be.dto.request.content.AutoSelectModuleTestQuestionsRequest;
-import com.example.be.dto.request.content.SaveModuleTestConfigRequest;
-import com.example.be.dto.response.content.ModuleTestConfigDetailResponse;
-import com.example.be.dto.response.content.ModuleTestOverviewItemResponse;
-import com.example.be.dto.response.content.ModuleTestQuestionItemResponse;
+import com.example.be.dto.request.moduletest.AutoSelectModuleTestQuestionsRequest;
+import com.example.be.dto.request.moduletest.SaveModuleTestConfigRequest;
+import com.example.be.dto.response.moduletest.ModuleTestConfigDetailResponse;
+import com.example.be.dto.response.moduletest.ModuleTestOverviewItemResponse;
+import com.example.be.dto.response.moduletest.ModuleTestQuestionItemResponse;
 import com.example.be.entity.ability.Ability;
 import com.example.be.entity.content.Module;
 import com.example.be.entity.content.ModuleAbility;
@@ -16,7 +16,7 @@ import com.example.be.enums.content.EModuleStatus;
 import com.example.be.enums.content.EModuleTestSelectionMode;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
-import com.example.be.mapper.content.ModuleTestMapper;
+import com.example.be.mapper.moduletest.ModuleTestMapper;
 import com.example.be.repository.content.ModuleRepository;
 import com.example.be.repository.content.ModuleTestAnswerRepository;
 import com.example.be.repository.question.ModuleTestQuestionRepository;

@@ -1,4 +1,4 @@
-package com.example.be.dto.response.content;
+package com.example.be.dto.response.moduletest;
 
 import com.example.be.enums.content.EModuleStatus;
 import com.example.be.enums.content.EModuleTestSelectionMode;

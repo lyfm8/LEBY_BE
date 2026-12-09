@@ -1,4 +1,4 @@
-package com.example.be.dto.request.content;
+package com.example.be.dto.request.moduletest;
 
 import com.example.be.enums.content.EModuleTestSelectionMode;
 import jakarta.validation.constraints.Max;

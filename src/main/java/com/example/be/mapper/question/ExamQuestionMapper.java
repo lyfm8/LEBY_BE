@@ -1,6 +1,6 @@
 package com.example.be.mapper.question;
 
-import com.example.be.dto.response.exam.ExamOptionResponse;
+import com.example.be.dto.response.question.ExamOptionResponse;
 import com.example.be.dto.response.question.QuestionExplanationResponse;
 import com.example.be.dto.response.question.QuestionVocabularyItemResponse;
 import com.example.be.entity.content.Part;
@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 
 /**
  * Mapper lõi dùng chung để trích xuất và chuẩn hóa dữ liệu Câu hỏi TOEIC (ngữ cảnh cha, passage, media,
- * phương án A-B-C-D, đáp án đúng và giải thích chi tiết) cho Diagnostic, Practice (UC12) và Module Test (UC13-UC14).
+ * phương án A-B-C-D, đáp án đúng và giải thích chi tiết) cho Diagnostic, Practice (UC12) và Module Test (UC13-UC14) và mockexam.
  */
 @Slf4j
 @Component

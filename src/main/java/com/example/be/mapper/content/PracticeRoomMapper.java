@@ -1,7 +1,7 @@
-package com.example.be.mapper.exam;
+package com.example.be.mapper.content;
 
-import com.example.be.dto.response.exam.PracticeRoomQuestionResponse;
-import com.example.be.dto.response.exam.PracticeRoomResponse;
+import com.example.be.dto.response.content.PracticeRoomQuestionResponse;
+import com.example.be.dto.response.content.PracticeRoomResponse;
 import com.example.be.entity.content.Lesson;
 import com.example.be.entity.content.Module;
 import com.example.be.entity.content.Part;

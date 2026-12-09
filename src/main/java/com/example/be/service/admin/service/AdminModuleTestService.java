@@ -1,10 +1,10 @@
 package com.example.be.service.admin.service;
 
-import com.example.be.dto.request.content.AutoSelectModuleTestQuestionsRequest;
-import com.example.be.dto.request.content.SaveModuleTestConfigRequest;
-import com.example.be.dto.response.content.ModuleTestConfigDetailResponse;
-import com.example.be.dto.response.content.ModuleTestOverviewItemResponse;
-import com.example.be.dto.response.content.ModuleTestQuestionItemResponse;
+import com.example.be.dto.request.moduletest.AutoSelectModuleTestQuestionsRequest;
+import com.example.be.dto.request.moduletest.SaveModuleTestConfigRequest;
+import com.example.be.dto.response.moduletest.ModuleTestConfigDetailResponse;
+import com.example.be.dto.response.moduletest.ModuleTestOverviewItemResponse;
+import com.example.be.dto.response.moduletest.ModuleTestQuestionItemResponse;
 
 import java.util.List;
 

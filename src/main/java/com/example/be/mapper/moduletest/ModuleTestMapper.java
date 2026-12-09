@@ -1,8 +1,8 @@
-package com.example.be.mapper.content;
+package com.example.be.mapper.moduletest;
 
-import com.example.be.dto.response.content.ModuleTestConfigDetailResponse;
-import com.example.be.dto.response.content.ModuleTestOverviewItemResponse;
-import com.example.be.dto.response.content.ModuleTestQuestionItemResponse;
+import com.example.be.dto.response.moduletest.ModuleTestConfigDetailResponse;
+import com.example.be.dto.response.moduletest.ModuleTestOverviewItemResponse;
+import com.example.be.dto.response.moduletest.ModuleTestQuestionItemResponse;
 import com.example.be.entity.ability.Ability;
 import com.example.be.entity.content.Lesson;
 import com.example.be.entity.content.Module;

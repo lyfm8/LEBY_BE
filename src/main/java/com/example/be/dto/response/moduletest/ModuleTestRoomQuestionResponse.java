@@ -1,4 +1,6 @@
-package com.example.be.dto.response.exam;
+package com.example.be.dto.response.moduletest;
+
+import com.example.be.dto.response.question.ExamOptionResponse;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;

@@ -1,4 +1,4 @@
-package com.example.be.controller.content;
+package com.example.be.controller.publicapi;
 
 import com.example.be.common.ApiResponse;
 import com.example.be.dto.response.content.PublicCatalogResponse;

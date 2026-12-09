@@ -1,4 +1,6 @@
-package com.example.be.dto.response.exam;
+package com.example.be.dto.response.content;
+
+import com.example.be.dto.response.question.ExamOptionResponse;
 
 import com.example.be.dto.response.question.QuestionExplanationResponse;
 import com.fasterxml.jackson.annotation.JsonProperty;

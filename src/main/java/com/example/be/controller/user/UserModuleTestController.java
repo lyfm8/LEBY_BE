@@ -1,14 +1,14 @@
 package com.example.be.controller.user;
 
 import com.example.be.common.ApiResponse;
-import com.example.be.dto.request.exam.SaveModuleTestDraftRequest;
-import com.example.be.dto.request.exam.SubmitModuleTestRequest;
-import com.example.be.dto.request.exam.SyncModuleTestTimerRequest;
-import com.example.be.dto.response.exam.ModuleTestPerformanceReportResponse;
-import com.example.be.dto.response.exam.ModuleTestReviewResponse;
-import com.example.be.dto.response.exam.ModuleTestRoomResponse;
-import com.example.be.dto.response.exam.StartModuleTestResponse;
-import com.example.be.dto.response.exam.SubmitModuleTestResponse;
+import com.example.be.dto.request.moduletest.SaveModuleTestDraftRequest;
+import com.example.be.dto.request.moduletest.SubmitModuleTestRequest;
+import com.example.be.dto.request.moduletest.SyncModuleTestTimerRequest;
+import com.example.be.dto.response.moduletest.ModuleTestPerformanceReportResponse;
+import com.example.be.dto.response.moduletest.ModuleTestReviewResponse;
+import com.example.be.dto.response.moduletest.ModuleTestRoomResponse;
+import com.example.be.dto.response.moduletest.StartModuleTestResponse;
+import com.example.be.dto.response.moduletest.SubmitModuleTestResponse;
 import com.example.be.entity.user.User;
 import com.example.be.security.Roles;
 import com.example.be.service.examination.service.UserModuleTestService;
