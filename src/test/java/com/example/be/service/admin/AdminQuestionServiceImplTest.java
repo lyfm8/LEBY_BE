@@ -22,10 +22,13 @@ import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.question.QuestionMapper;
 import com.example.be.repository.ability.AbilityRepository;
+import com.example.be.repository.content.ModuleTestAnswerRepository;
 import com.example.be.repository.content.PartRepository;
+import com.example.be.repository.diagnostic.DiagnosticAnswerRepository;
 import com.example.be.repository.media.MediaRepository;
 import com.example.be.repository.question.DiagnosticTestQuestionRepository;
 import com.example.be.repository.question.ModuleTestQuestionRepository;
+import com.example.be.repository.question.PracticeQuestionRepository;
 import com.example.be.repository.question.QuestionRepository;
 import com.example.be.service.media.service.MediaService;
 import com.example.be.service.admin.implement.AdminQuestionServiceImpl;
@@ -82,6 +85,12 @@ class AdminQuestionServiceImplTest {
     private DiagnosticTestQuestionRepository diagnosticTestQuestionRepository;
     @Mock
     private ModuleTestQuestionRepository moduleTestQuestionRepository;
+    @Mock
+    private PracticeQuestionRepository practiceQuestionRepository;
+    @Mock
+    private DiagnosticAnswerRepository diagnosticAnswerRepository;
+    @Mock
+    private ModuleTestAnswerRepository moduleTestAnswerRepository;
     @Mock
     private MediaService mediaService;
 
@@ -236,10 +245,31 @@ class AdminQuestionServiceImplTest {
         when(questionRepository.findSubQuestionIdsByParentId(60L)).thenReturn(Collections.emptyList());
         when(diagnosticTestQuestionRepository.existsByQuestionIdIn(List.of(60L))).thenReturn(false);
         when(moduleTestQuestionRepository.existsByQuestionIdIn(List.of(60L))).thenReturn(false);
+        when(practiceQuestionRepository.existsByQuestionIdIn(List.of(60L))).thenReturn(false);
+        when(diagnosticAnswerRepository.existsByQuestionIdIn(List.of(60L))).thenReturn(false);
+        when(moduleTestAnswerRepository.existsByQuestionIdIn(List.of(60L))).thenReturn(false);
 
         questionService.deleteQuestion(60L);
 
         verify(questionRepository).delete(question);
+    }
+
+    @Test
+    @DisplayName("Chặn xóa câu hỏi khi đang được gắn vào bài thực hành PracticeQuestion")
+    void deleteQuestion_WhenInPracticeQuestions_ThrowsQuestionInUse() {
+        Question question = new Question();
+        question.setId(61L);
+
+        when(questionRepository.findById(61L)).thenReturn(Optional.of(question));
+        when(questionRepository.findSubQuestionIdsByParentId(61L)).thenReturn(Collections.emptyList());
+        when(diagnosticTestQuestionRepository.existsByQuestionIdIn(List.of(61L))).thenReturn(false);
+        when(moduleTestQuestionRepository.existsByQuestionIdIn(List.of(61L))).thenReturn(false);
+        when(practiceQuestionRepository.existsByQuestionIdIn(List.of(61L))).thenReturn(true);
+
+        assertThatThrownBy(() -> questionService.deleteQuestion(61L))
+                .isInstanceOf(BaseException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.QUESTION_IN_USE);
+        verify(questionRepository, never()).delete(any(Question.class));
     }
 
     @Test
