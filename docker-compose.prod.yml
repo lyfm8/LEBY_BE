@@ -26,15 +26,22 @@ services:
     networks:
       - leby-net
 
-  # Service 2: Container Backend Spring Boot (không mở ports ra ngoài internet -> người ngoài không thể truy cập trực tiếp cổng 8080, bắt buộc đi qua Nginx).
+  # Service 2: Container Backend Spring Boot (không mở ports ra ngoài internet -> bắt buộc đi qua Nginx).
   leby-be:
-    # Kéo Docker Image mới nhất của Backend đã được GitHub Actions build và đẩy lên kho GHCR (tài khoản GitHub lyfm8).
+    # Kéo Docker Image mới nhất của Backend đã được GitHub Actions build và đẩy lên kho GHCR.
     image: ghcr.io/lyfm8/leby-be:latest
     # Tự khởi động lại nếu container bị tắt đột ngột hoặc EC2 reboot.
     restart: always
     # Nạp toàn bộ 20 biến môi trường bảo mật từ file ~/leby/.env nằm riêng trên EC2 vào trong container Spring Boot.
     env_file:
       - .env
+    # Kiểm tra sức khỏe định kỳ mỗi 30 giây bằng API GET /api/public/health để Docker báo trạng thái (healthy) trong docker ps.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/public/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
     # Kết nối vào mạng nội bộ leby-net để Nginx chuyển tiếp request /api/ tới đây.
     networks:
       - leby-net
@@ -50,7 +57,7 @@ services:
       - leby-net
 
 # Khai báo mạng nội bộ riêng cho dự án LEBY.
-# Các container nằm chung mạng bridge này có thể gọi lẫn nhau trực tiếp bằng tên service (leby-be, leby-fe) mà không cần biết IP nội bộ.
+# Các container nằm chung mạng bridge này có thể gọi lẫn nhau trực tiếp bằng tên service (leby-be, leby-fe).
 networks:
   leby-net:
     driver: bridge
