@@ -20,10 +20,13 @@ import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
 import com.example.be.mapper.question.QuestionMapper;
 import com.example.be.repository.ability.AbilityRepository;
+import com.example.be.repository.content.ModuleTestAnswerRepository;
 import com.example.be.repository.content.PartRepository;
+import com.example.be.repository.diagnostic.DiagnosticAnswerRepository;
 import com.example.be.repository.media.MediaRepository;
 import com.example.be.repository.question.DiagnosticTestQuestionRepository;
 import com.example.be.repository.question.ModuleTestQuestionRepository;
+import com.example.be.repository.question.PracticeQuestionRepository;
 import com.example.be.repository.question.QuestionRepository;
 import com.example.be.service.media.service.MediaService;
 import com.example.be.service.admin.service.AdminQuestionService;
@@ -31,6 +34,8 @@ import com.example.be.service.media.util.MediaKindResolver;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -73,6 +78,9 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
     private final MediaRepository mediaRepository;
     private final DiagnosticTestQuestionRepository diagnosticTestQuestionRepository;
     private final ModuleTestQuestionRepository moduleTestQuestionRepository;
+    private final PracticeQuestionRepository practiceQuestionRepository;
+    private final DiagnosticAnswerRepository diagnosticAnswerRepository;
+    private final ModuleTestAnswerRepository moduleTestAnswerRepository;
     private final MediaService mediaService;
     private final QuestionMapper questionMapper;
 
@@ -121,8 +129,22 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
             }
 
             if (abilityId != null) {
-                Join<Object, Object> qaJoin = root.join("questionAbilities", JoinType.INNER);
-                predicates.add(cb.equal(qaJoin.get("ability").get("id"), abilityId));
+                Subquery<Long> rootAbilitySub = query.subquery(Long.class);
+                Root<Question> correlatedRoot = rootAbilitySub.correlate(root);
+                Join<Object, Object> rootQa = correlatedRoot.join("questionAbilities", JoinType.INNER);
+                rootAbilitySub.select(cb.literal(1L))
+                        .where(cb.equal(rootQa.get("ability").get("id"), abilityId));
+
+                Subquery<Long> childAbilitySub = query.subquery(Long.class);
+                Root<Question> childRoot = childAbilitySub.from(Question.class);
+                Join<Object, Object> childQa = childRoot.join("questionAbilities", JoinType.INNER);
+                childAbilitySub.select(cb.literal(1L))
+                        .where(
+                                cb.equal(childRoot.get("parent"), root),
+                                cb.equal(childQa.get("ability").get("id"), abilityId)
+                        );
+
+                predicates.add(cb.or(cb.exists(rootAbilitySub), cb.exists(childAbilitySub)));
             }
 
             if (structureType != null && !structureType.isBlank()) {
@@ -350,14 +372,10 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
                 .toList();
 
         if (!deletedSubIds.isEmpty()) {
-            boolean inDiagnostic = diagnosticTestQuestionRepository.existsByQuestionIdIn(deletedSubIds);
-            boolean inModule = moduleTestQuestionRepository.existsByQuestionIdIn(deletedSubIds);
-            if (inDiagnostic || inModule) {
-                throw new BaseException(
-                        ErrorCode.QUESTION_IN_USE,
-                        "Một số câu hỏi con bị xóa đang được sử dụng trong đề thi hoạt động, không thể loại bỏ"
-                );
-            }
+            assertQuestionsNotInUse(
+                    deletedSubIds,
+                    "Một số câu hỏi con bị xóa đang được sử dụng trong đề thi, bài thực hành hoặc lịch sử làm bài, không thể loại bỏ"
+            );
         }
 
         // Xóa các câu con không còn trong request
@@ -431,17 +449,11 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
         List<Long> subIds = questionRepository.findSubQuestionIdsByParentId(id);
         questionIds.addAll(subIds);
 
-        // Bước 2: Kiểm tra xem có bất kỳ câu hỏi nào đang nằm trong đề thi không (Luồng ngoại lệ 2b)
-        boolean existsInDiagnostic = diagnosticTestQuestionRepository.existsByQuestionIdIn(questionIds);
-        boolean existsInModuleTest = moduleTestQuestionRepository.existsByQuestionIdIn(questionIds);
-
-        if (existsInDiagnostic || existsInModuleTest) {
-            log.warn("Chặn xóa câu hỏi id={} vì đang được sử dụng trong đề thi hoạt động", id);
-            throw new BaseException(
-                    ErrorCode.QUESTION_IN_USE,
-                    "Câu hỏi này đang được sử dụng trong đề thi hoạt động. Bạn chỉ có thể chỉnh sửa nội dung hoặc tạm ẩn câu hỏi"
-            );
-        }
+        // Bước 2: Kiểm tra toàn diện 5 bảng tham chiếu trước khi xóa (tránh lỗi 500 khóa ngoại)
+        assertQuestionsNotInUse(
+                questionIds,
+                "Câu hỏi này đang được sử dụng trong đề thi, bài thực hành hoặc lịch sử làm bài của học viên. Bạn chỉ có thể chỉnh sửa nội dung"
+        );
 
         // Bước 3: Thu hồi các tệp media liên kết sang PENDING để cronjob tự động dọn rác
         List<QuestionMedia> allMedias = new ArrayList<>(question.getQuestionMedias());
@@ -462,6 +474,24 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
     // -------------------------------------------------------------------------
     // Private Validation Helpers
     // -------------------------------------------------------------------------
+
+    /**
+     * Kiểm tra xem tập ID câu hỏi có đang được tham chiếu ở đề thi, bài thực hành hoặc lịch sử làm bài không.
+     */
+    private void assertQuestionsNotInUse(Collection<Long> questionIds, String errorMessage) {
+        if (questionIds == null || questionIds.isEmpty()) {
+            return;
+        }
+        boolean inUse = diagnosticTestQuestionRepository.existsByQuestionIdIn(questionIds)
+                || moduleTestQuestionRepository.existsByQuestionIdIn(questionIds)
+                || practiceQuestionRepository.existsByQuestionIdIn(questionIds)
+                || diagnosticAnswerRepository.existsByQuestionIdIn(questionIds)
+                || moduleTestAnswerRepository.existsByQuestionIdIn(questionIds);
+        if (inUse) {
+            log.warn("Chặn xóa câu hỏi ids={} vì đang được sử dụng trong hệ thống", questionIds);
+            throw new BaseException(ErrorCode.QUESTION_IN_USE, errorMessage);
+        }
+    }
 
     /**
      * Bóc tách ID câu hỏi khi từ khóa là mã hiển thị (ví dụ: 7770, Q-7770, G-11653, Q-P5-7770).

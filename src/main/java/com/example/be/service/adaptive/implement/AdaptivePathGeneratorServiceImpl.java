@@ -8,8 +8,8 @@ import com.example.be.entity.content.Module;
 import com.example.be.entity.diagnostic.DiagnosticAnswer;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
 import com.example.be.entity.diagnostic.PartDiagnosticResult;
+import com.example.be.entity.question.DiagnosticTestQuestion;
 import com.example.be.entity.question.Question;
-import com.example.be.entity.question.QuestionAbility;
 import com.example.be.entity.setting.AbilityEvaluationRule;
 import com.example.be.entity.setting.ModuleTargetThreshold;
 import com.example.be.entity.setting.TargetPartThreshold;
@@ -32,7 +32,10 @@ import com.example.be.repository.setting.AbilityEvaluationRuleRepository;
 import com.example.be.repository.setting.ModuleTargetThresholdRepository;
 import com.example.be.repository.setting.TargetPartThresholdRepository;
 import com.example.be.repository.user.TargetProfileRepository;
+import com.example.be.repository.question.DiagnosticTestQuestionRepository;
+import com.example.be.repository.question.QuestionRepository;
 import com.example.be.service.adaptive.service.AdaptivePathGeneratorService;
+import com.example.be.service.examination.util.DiagnosticAnalysisHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -73,6 +76,8 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
     private final TargetProfileRepository targetProfileRepo;
     private final ModuleTestAttemptRepository moduleTestAttemptRepo;
     private final ModuleTargetThresholdRepository moduleTargetThresholdRepo;
+    private final DiagnosticTestQuestionRepository diagnosticTestQuestionRepo;
+    private final QuestionRepository questionRepo;
 
     @Override
     @Transactional
@@ -100,7 +105,7 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
 
         // Bước 5: Sắp xếp cố định theo thứ tự sư phạm Module.sequence
         List<SelectedModuleEntry> finalEntries = new ArrayList<>(selectedModuleMap.values());
-        finalEntries.sort(Comparator.comparing(entry -> entry.module.getSequence()));
+        finalEntries.sort(Comparator.comparing(entry -> entry.module().getSequence()));
 
         // Bước 6: Xử lý trường hợp biên học viên PASS 100% cả 7 Part (UC09 - Luồng 4a)
         // Kiểm tra danh sách Module cần học (finalEntries): nếu rỗng nghĩa là cả 7 Part đều đạt ngưỡng PASS, không cần bổ trợ thêm Module nào
@@ -178,6 +183,9 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
             return selectedModuleMap;
         }
 
+        Map<Long, List<Question>> questionsByPartId = loadExamQuestionsByPartId(attempt);
+        Map<Long, DiagnosticAnswer> answerByQuestionId = DiagnosticAnalysisHelper.indexAnswersByQuestionId(attempt.getAnswers());
+
         for (PartDiagnosticResult partResult : attempt.getPartResults()) {
             Long partId = partResult.getPart().getId();
             float partScore = partResult.getScore();
@@ -207,7 +215,14 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
                         selectedModuleMap.putIfAbsent(m.getId(), new SelectedModuleEntry(m, null));
                     }
                 }
-                case CONFIRM, ABILITY_DIAGNOSTIC -> processAbilityTier(partResult, directive, attempt, selectedModuleMap);
+                case CONFIRM, ABILITY_DIAGNOSTIC -> processAbilityTier(
+                        partResult,
+                        directive,
+                        attempt,
+                        questionsByPartId.get(partId),
+                        answerByQuestionId,
+                        selectedModuleMap
+                );
             }
         }
 
@@ -237,7 +252,7 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
 
         Long userId = learningPath.getUser().getId();
         List<Long> moduleIds = finalEntries.stream()
-                .map(entry -> entry.module.getId())
+                .map(entry -> entry.module().getId())
                 .filter(Objects::nonNull)
                 .distinct()
                 .toList();
@@ -257,13 +272,13 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
         for (SelectedModuleEntry entry : finalEntries) {
             LearningPathItem item = new LearningPathItem();
             item.setLearningPath(learningPath);
-            item.setModule(entry.module);
-            item.setAbility(entry.ability);
+            item.setModule(entry.module());
+            item.setAbility(entry.ability());
             item.setOrderNo(order++);
 
-            Long moduleId = entry.module.getId();
+            Long moduleId = entry.module().getId();
             if (passedModuleBestScores.containsKey(moduleId)) {
-                applyInheritedModuleState(item, entry.module, passedModuleBestScores.get(moduleId), newModulePassScores, isHigherAim);
+                applyInheritedModuleState(item, entry.module(), passedModuleBestScores.get(moduleId), newModulePassScores, isHigherAim);
             } else {
                 // Kế thừa tiến độ bài giảng thực tế từ lesson_progress thay vì reset cứng về 0%
                 int inheritedLessonPercent = lessonProgressPercentMap.getOrDefault(moduleId, ZERO_PROGRESS_PERCENT);
@@ -314,12 +329,16 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
      * @return Thông điệp Tiếng Việt ngắn gọn hiển thị trực tiếp trên giao diện Lộ trình (UC09)
      */
     private String buildItemReason(SelectedModuleEntry entry) {
-        String partLabel = entry.module.getPart() != null
-                ? entry.module.getPart().getName()
-                : entry.module.getTitle();
+        String partLabel = entry.module().getPart() != null
+                ? entry.module().getPart().getName()
+                : entry.module().getTitle();
         // Nếu bốc theo nhánh Tầng 2 (có Ability yếu cụ thể) -> nêu rõ tên kỹ năng cần khắc phục
-        if (entry.ability != null) {
-            return "Bổ trợ năng lực " + entry.ability.getName() + " (" + partLabel + ") theo kết quả chẩn đoán đầu vào";
+        if (entry.ability() != null) {
+            String abilityName = entry.ability().getName();
+            if (abilityName != null && !abilityName.isBlank()) {
+                return "Bổ trợ năng lực " + abilityName + " (" + partLabel + ") theo kết quả chẩn đoán đầu vào";
+            }
+            return "Bổ trợ năng lực trọng tâm (" + partLabel + ") theo kết quả chẩn đoán đầu vào";
         }
         // Nếu bốc theo nhánh Tầng 1 FULL_PART -> thông báo ôn luyện toàn diện Part đó
         return "Ôn luyện nền tảng toàn phần " + partLabel + " do điểm đầu vào dưới ngưỡng tối thiểu";
@@ -478,13 +497,45 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
                 ));
     }
 
+    private Map<Long, List<Question>> loadExamQuestionsByPartId(DiagnosticAttempt attempt) {
+        if (attempt.getDiagnosticTest() == null || attempt.getDiagnosticTest().getId() == null) {
+            return Collections.emptyMap();
+        }
+        List<DiagnosticTestQuestion> dtqs = diagnosticTestQuestionRepo
+                .findAllByDiagnosticTestIdOrderByOrderNoAsc(attempt.getDiagnosticTest().getId());
+        if (dtqs == null || dtqs.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> questionIds = dtqs.stream()
+                .map(dtq -> dtq.getQuestion() != null ? dtq.getQuestion().getId() : null)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (questionIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, Question> loadedById = questionRepo.findAllWithAbilitiesByIdIn(questionIds).stream()
+                .collect(Collectors.toMap(Question::getId, q -> q, (first, second) -> first));
+
+        Map<Long, List<Question>> byPartId = new LinkedHashMap<>();
+        for (Long qId : questionIds) {
+            Question question = loadedById.get(qId);
+            if (question != null && question.getPart() != null && question.getPart().getId() != null) {
+                byPartId.computeIfAbsent(question.getPart().getId(), ignored -> new ArrayList<>()).add(question);
+            }
+        }
+        return byPartId;
+    }
+
     private void processAbilityTier(
             PartDiagnosticResult partResult,
             EPartDirective directive,
             DiagnosticAttempt attempt,
+            List<Question> partQuestions,
+            Map<Long, DiagnosticAnswer> answerByQuestionId,
             Map<Long, SelectedModuleEntry> selectedModuleMap) {
 
-        List<AbilityScoreDTO> abilityScores = calculateAbilityScores(partResult, attempt);
+        List<AbilityScoreDTO> abilityScores = calculateAbilityScores(partResult, attempt, partQuestions, answerByQuestionId);
 
         for (AbilityScoreDTO abilityScore : abilityScores) {
             // ĐỌC QUY TẮC ĐỘNG TỪ BẢNG ability_evaluation_rules (KHÔNG HARDCODE)
@@ -497,8 +548,8 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
             } else {
                 // Fallback an toàn nếu chưa kịp gán rule cho Ability
                 float fallbackCutoff = (directive == EPartDirective.CONFIRM)
-                        ? 50.0f
-                        : 75.0f;
+                        ? DiagnosticAnalysisHelper.DEFAULT_CONFIRM_CUTOFF
+                        : DiagnosticAnalysisHelper.DEFAULT_STABLE_CUTOFF;
                 isWeak = abilityScore.getAccuracyRate() < fallbackCutoff;
             }
 
@@ -511,6 +562,7 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
                 for (Module m : modulesForAbility) {
                     Ability abilityObj = new Ability();
                     abilityObj.setId(abilityScore.getAbilityId());
+                    abilityObj.setName(abilityScore.getAbilityName());
                     selectedModuleMap.putIfAbsent(m.getId(), new SelectedModuleEntry(m, abilityObj));
                 }
             }
@@ -518,76 +570,50 @@ public class AdaptivePathGeneratorServiceImpl implements AdaptivePathGeneratorSe
     }
 
     /**
-     * Bóc tách điểm số các Ability con trong Part từ chi tiết bài làm của học viên.
+     * Bóc tách điểm số các Ability con trong Part trên toàn bộ câu hỏi của đề thi (bao gồm câu bỏ trống).
+     * Dự phòng về danh sách đáp án nếu không có cấu trúc đề thi đi kèm.
      */
-    private List<AbilityScoreDTO> calculateAbilityScores(PartDiagnosticResult partResult, DiagnosticAttempt attempt) {
-        Map<Long, AbilityStat> statMap = new HashMap<>();
+    private List<AbilityScoreDTO> calculateAbilityScores(
+            PartDiagnosticResult partResult,
+            DiagnosticAttempt attempt,
+            List<Question> partQuestions,
+            Map<Long, DiagnosticAnswer> answerByQuestionId) {
 
-        if (attempt.getAnswers() != null && !attempt.getAnswers().isEmpty()) {
-            for (DiagnosticAnswer answer : attempt.getAnswers()) {
-                Question question = answer.getQuestion();
-                if (question != null && question.getPart() != null
-                        && question.getPart().getId().equals(partResult.getPart().getId())) {
-
-                    boolean correct = Boolean.TRUE.equals(answer.getIsCorrect());
-
-                    if (question.getQuestionAbilities() != null) {
-                        for (QuestionAbility qa : question.getQuestionAbilities()) {
-                            Ability ability = qa.getAbility();
-                            if (ability != null) {
-                                AbilityStat stat = statMap.computeIfAbsent(ability.getId(),
-                                        k -> new AbilityStat(ability.getId(), ability.getName()));
-                                stat.totalQuestions++;
-                                if (correct) {
-                                    stat.correctQuestions++;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        if (partQuestions != null && !partQuestions.isEmpty()) {
+            return DiagnosticAnalysisHelper.aggregateAbilityStats(partQuestions, answerByQuestionId).stream()
+                    .map(stat -> AbilityScoreDTO.builder()
+                            .abilityId(stat.abilityId())
+                            .abilityName(stat.abilityName())
+                            .accuracyRate(stat.accuracyPercent())
+                            .correctCount(stat.correctCount())
+                            .totalEvidenceCount(stat.totalCount())
+                            .build())
+                    .toList();
         }
 
-        List<AbilityScoreDTO> dtoList = new ArrayList<>();
-        for (AbilityStat stat : statMap.values()) {
-            float accuracy = stat.totalQuestions > 0
-                    ? (stat.correctQuestions * 100.0f) / stat.totalQuestions
-                    : 0.0f;
-
-            dtoList.add(AbilityScoreDTO.builder()
-                    .abilityId(stat.abilityId)
-                    .abilityName(stat.abilityName)
-                    .accuracyRate(accuracy)
-                    .correctCount(stat.correctQuestions)
-                    .totalEvidenceCount(stat.totalQuestions)
-                    .build());
+        if (attempt.getAnswers() == null || attempt.getAnswers().isEmpty()) {
+            return Collections.emptyList();
         }
+        List<Question> answeredPartQuestions = attempt.getAnswers().stream()
+                .map(DiagnosticAnswer::getQuestion)
+                .filter(q -> q != null && q.getPart() != null
+                        && Objects.equals(q.getPart().getId(), partResult.getPart().getId()))
+                .toList();
 
-        return dtoList;
+        return DiagnosticAnalysisHelper.aggregateAbilityStats(answeredPartQuestions, answerByQuestionId).stream()
+                .map(stat -> AbilityScoreDTO.builder()
+                        .abilityId(stat.abilityId())
+                        .abilityName(stat.abilityName())
+                        .accuracyRate(stat.accuracyPercent())
+                        .correctCount(stat.correctCount())
+                        .totalEvidenceCount(stat.totalCount())
+                        .build())
+                .toList();
     }
 
     private record PathHistoryMetadata(Integer previousTargetScore, int nextVersion) {
     }
 
-    private static class AbilityStat {
-        Long abilityId;
-        String abilityName;
-        int totalQuestions = 0;
-        int correctQuestions = 0;
-
-        AbilityStat(Long abilityId, String abilityName) {
-            this.abilityId = abilityId;
-            this.abilityName = abilityName;
-        }
-    }
-
-    private static class SelectedModuleEntry {
-        final Module module;
-        final Ability ability;
-
-        SelectedModuleEntry(Module module, Ability ability) {
-            this.module = module;
-            this.ability = ability;
-        }
+    private record SelectedModuleEntry(Module module, Ability ability) {
     }
 }

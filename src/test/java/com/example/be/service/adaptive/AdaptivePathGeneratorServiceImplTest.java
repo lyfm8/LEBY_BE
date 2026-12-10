@@ -1,11 +1,17 @@
 package com.example.be.service.adaptive;
 
+import com.example.be.entity.ability.Ability;
 import com.example.be.entity.content.LearningPath;
 import com.example.be.entity.content.LearningPathItem;
 import com.example.be.entity.content.Module;
 import com.example.be.entity.content.Part;
+import com.example.be.entity.diagnostic.DiagnosticAnswer;
 import com.example.be.entity.diagnostic.DiagnosticAttempt;
+import com.example.be.entity.diagnostic.DiagnosticTest;
 import com.example.be.entity.diagnostic.PartDiagnosticResult;
+import com.example.be.entity.question.DiagnosticTestQuestion;
+import com.example.be.entity.question.Question;
+import com.example.be.entity.question.QuestionAbility;
 import com.example.be.entity.setting.ModuleTargetThreshold;
 import com.example.be.entity.setting.TargetPartThreshold;
 import com.example.be.entity.user.TargetProfile;
@@ -21,6 +27,8 @@ import com.example.be.repository.content.LessonProgressRepository;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.content.ModuleRepository;
 import com.example.be.repository.content.ModuleTestAttemptRepository;
+import com.example.be.repository.question.DiagnosticTestQuestionRepository;
+import com.example.be.repository.question.QuestionRepository;
 import com.example.be.repository.setting.AbilityEvaluationRuleRepository;
 import com.example.be.repository.setting.ModuleTargetThresholdRepository;
 import com.example.be.repository.setting.TargetPartThresholdRepository;
@@ -35,6 +43,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -65,6 +74,8 @@ class AdaptivePathGeneratorServiceImplTest {
     @Mock private TargetProfileRepository targetProfileRepo;
     @Mock private ModuleTestAttemptRepository moduleTestAttemptRepo;
     @Mock private ModuleTargetThresholdRepository moduleTargetThresholdRepo;
+    @Mock private DiagnosticTestQuestionRepository diagnosticTestQuestionRepo;
+    @Mock private QuestionRepository questionRepo;
 
     @InjectMocks
     private AdaptivePathGeneratorServiceImpl service;
@@ -398,5 +409,78 @@ class AdaptivePathGeneratorServiceImplTest {
                     assertThat(item.getIsCorrect()).isTrue();
                     assertThat(item.getProgressPercent()).isEqualTo(100);
                 });
+    }
+
+    @Test
+    void generateAdaptivePath_abilityTierWithUnansweredQuestions_countsTotalExamQuestionsAndSetsAbilityName() {
+        // Nhánh ABILITY_DIAGNOSTIC: Part 1 có 4 câu thuộc Ability "People & Objects",
+        // học viên chỉ trả lời đúng 1 câu và bỏ trống 3 câu -> accuracy = 1/4 = 25% (< 75% -> WEAK)
+        Ability ability1 = new Ability();
+        ability1.setId(99L);
+        ability1.setName("People & Objects");
+
+        List<Question> examQuestions = new ArrayList<>();
+        List<DiagnosticTestQuestion> dtqs = new ArrayList<>();
+        for (long qId = 1001L; qId <= 1004L; qId++) {
+            Question q = new Question();
+            q.setId(qId);
+            q.setPart(part1);
+            QuestionAbility qa = new QuestionAbility();
+            qa.setQuestion(q);
+            qa.setAbility(ability1);
+            q.setQuestionAbilities(List.of(qa));
+            examQuestions.add(q);
+
+            DiagnosticTestQuestion dtq = new DiagnosticTestQuestion();
+            dtq.setQuestion(q);
+            dtqs.add(dtq);
+        }
+
+        DiagnosticAnswer onlyCorrectAnswer = new DiagnosticAnswer();
+        onlyCorrectAnswer.setQuestion(examQuestions.get(0));
+        onlyCorrectAnswer.setIsCorrect(true);
+
+        DiagnosticTest test = new DiagnosticTest();
+        test.setId(500L);
+
+        PartDiagnosticResult weakPartResult = new PartDiagnosticResult();
+        weakPartResult.setPart(part1);
+        weakPartResult.setScore(40.0f); // Rơi vào ABILITY_DIAGNOSTIC (30% <= 40% < 50%)
+
+        DiagnosticAttempt abilityAttempt = new DiagnosticAttempt();
+        abilityAttempt.setId(200L);
+        abilityAttempt.setUser(student);
+        abilityAttempt.setDiagnosticTest(test);
+        abilityAttempt.setPartResults(List.of(weakPartResult));
+        abilityAttempt.setAnswers(List.of(onlyCorrectAnswer));
+
+        when(targetProfileRepo.findById(1L)).thenReturn(Optional.of(profile550));
+        when(learningPathRepo.findWithTargetProfileByUserIdOrderByCreatedAtDesc(1L)).thenReturn(Collections.emptyList());
+        when(learningPathRepo.save(any(LearningPath.class))).thenAnswer(inv -> {
+            LearningPath lp = inv.getArgument(0);
+            lp.setId(88L);
+            return lp;
+        });
+
+        TargetPartThreshold threshold550 = new TargetPartThreshold();
+        threshold550.setPassScore(65.0f);
+        threshold550.setConfirmingScore(50.0f);
+        threshold550.setFullPartThreshold(30.0f);
+        when(targetPartThresholdRepo.findByTargetProfileIdAndPartId(1L, 1L)).thenReturn(Optional.of(threshold550));
+        when(diagnosticTestQuestionRepo.findAllByDiagnosticTestIdOrderByOrderNoAsc(500L)).thenReturn(dtqs);
+        when(questionRepo.findAllWithAbilitiesByIdIn(List.of(1001L, 1002L, 1003L, 1004L))).thenReturn(examQuestions);
+        when(abilityRuleRepo.findByAbilityId(99L)).thenReturn(Optional.empty());
+        when(moduleRepo.findByAbilityIdAndStatus(99L, EModuleStatus.PUBLISHED)).thenReturn(List.of(module1));
+
+        service.generateAdaptivePath(abilityAttempt, 1L);
+
+        verify(learningPathItemRepo).saveAll(itemsCaptor.capture());
+        List<LearningPathItem> savedItems = itemsCaptor.getValue();
+        assertThat(savedItems).hasSize(1);
+        LearningPathItem item = savedItems.get(0);
+        assertThat(item.getModule().getId()).isEqualTo(10L);
+        assertThat(item.getAbility().getName()).isEqualTo("People & Objects");
+        assertThat(item.getReason()).contains("People & Objects");
+        assertThat(item.getReason()).doesNotContain("null");
     }
 }

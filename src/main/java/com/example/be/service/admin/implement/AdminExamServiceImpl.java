@@ -129,8 +129,9 @@ public class AdminExamServiceImpl implements AdminExamService {
         boolean isDraft = Boolean.TRUE.equals(request.getIsDraft());
         EExamStatus initialStatus = isDraft ? EExamStatus.DRAFT : EExamStatus.ARCHIVE;
 
-        // Bước 2: Khử trùng danh sách câu hỏi (giữ nguyên thứ tự) và kiểm tra tính hợp lệ nếu đề lưu hoàn tất
+        // Bước 2: Khử trùng danh sách câu hỏi, nạp & chặn ID không tồn tại hoặc câu cha của chùm, rồi kiểm tra ma trận
         List<Long> questionIds = deduplicateQuestionIds(request.getQuestionIds());
+        Map<Long, Question> questionMap = loadAndValidatePlayableQuestions(questionIds);
         if (!isDraft) {
             validateExamQuestionsForSave(request.getTestType(), questionIds);
         }
@@ -140,7 +141,7 @@ public class AdminExamServiceImpl implements AdminExamService {
 
         // Bước 4: Ánh xạ danh sách câu hỏi vào bảng trung gian diagnostic_test_questions
         if (!questionIds.isEmpty()) {
-            attachQuestionsToExam(exam, questionIds);
+            attachQuestionsToExam(exam, questionIds, questionMap);
         }
 
         // Bước 5: Lưu vào cơ sở dữ liệu và trả về DTO chi tiết
@@ -169,6 +170,11 @@ public class AdminExamServiceImpl implements AdminExamService {
         if (hasAttempts && hasQuestionChanges) {
             throw new BaseException(ErrorCode.EXAM_IN_USE, "Đề thi đã có lượt làm bài, không thể thay đổi danh sách câu hỏi");
         }
+
+        // Kiểm tra tồn tại và chặn câu hỏi cha của chùm trước khi lưu/validate ma trận
+        Map<Long, Question> questionMap = !hasAttempts && hasQuestionChanges
+                ? loadAndValidatePlayableQuestions(newQuestionIds)
+                : Collections.emptyMap();
 
         // Bước 3: Kiểm tra hợp lệ trạng thái lưu (không hạ đề đang ACTIVE về DRAFT)
         boolean isDraft = Boolean.TRUE.equals(request.getIsDraft());
@@ -203,7 +209,7 @@ public class AdminExamServiceImpl implements AdminExamService {
         if (!hasAttempts && hasQuestionChanges) {
             exam.getTestQuestions().clear();
             diagnosticTestRepository.saveAndFlush(exam);
-            attachQuestionsToExam(exam, newQuestionIds);
+            attachQuestionsToExam(exam, newQuestionIds, questionMap);
         }
 
         DiagnosticTest updated = diagnosticTestRepository.save(exam);
@@ -638,16 +644,44 @@ public class AdminExamServiceImpl implements AdminExamService {
     }
 
     /**
+     * Tải danh sách câu hỏi từ DB, đảm bảo mọi ID đều tồn tại và không chứa câu hỏi cha (container của chùm).
+     */
+    private Map<Long, Question> loadAndValidatePlayableQuestions(List<Long> questionIds) {
+        if (questionIds == null || questionIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Question> questions = questionRepository.findAllById(questionIds);
+        Map<Long, Question> questionMap = questions.stream()
+                .collect(Collectors.toMap(Question::getId, q -> q));
+
+        List<Long> missingIds = questionIds.stream()
+                .filter(qId -> !questionMap.containsKey(qId))
+                .toList();
+        if (!missingIds.isEmpty()) {
+            throw new BaseException(
+                    ErrorCode.QUESTION_NOT_FOUND,
+                    "Không tìm thấy câu hỏi với ID: " + missingIds.get(0)
+            );
+        }
+
+        List<Long> parentIds = questionRepository.findParentIdsHavingChildren(questionIds);
+        if (!parentIds.isEmpty()) {
+            throw new BaseException(
+                    ErrorCode.BAD_REQUEST,
+                    "Không thể gắn trực tiếp ngữ cảnh cha của chùm câu hỏi vào đề thi; vui lòng gắn các câu hỏi con (ID: " + parentIds + ")"
+            );
+        }
+        return questionMap;
+    }
+
+    /**
      * Gắn danh sách ID câu hỏi vào đề thi kèm thứ tự orderNo.
      */
-    private void attachQuestionsToExam(DiagnosticTest exam, List<Long> questionIds) {
+    private void attachQuestionsToExam(DiagnosticTest exam, List<Long> questionIds, Map<Long, Question> questionMap) {
         List<Long> uniqueQuestionIds = deduplicateQuestionIds(questionIds);
         if (uniqueQuestionIds.isEmpty()) {
             return;
         }
-        List<Question> questions = questionRepository.findAllById(uniqueQuestionIds);
-        Map<Long, Question> questionMap = questions.stream()
-                .collect(Collectors.toMap(Question::getId, q -> q));
 
         int order = 1;
         for (Long qId : uniqueQuestionIds) {

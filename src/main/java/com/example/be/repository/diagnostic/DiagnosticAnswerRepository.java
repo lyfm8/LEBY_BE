@@ -34,6 +34,14 @@ public interface DiagnosticAnswerRepository extends JpaRepository<DiagnosticAnsw
     long countByDiagnosticAttemptIdAndIsCorrectTrue(Long diagnosticAttemptId);
 
     /**
+     * Kiểm tra xem có câu hỏi nào trong tập hợp đã xuất hiện trong lịch sử trả lời bài thi chẩn đoán / thi thử không.
+     *
+     * @param questionIds Tập hợp ID câu hỏi cần kiểm tra
+     * @return true nếu tồn tại ít nhất 1 câu trả lời tham chiếu
+     */
+    boolean existsByQuestionIdIn(Collection<Long> questionIds);
+
+    /**
      * Batch projection phục vụ tổng hợp số câu đúng theo Section/Part cho nhiều lượt thi trong 1 câu query duy nhất.
      * Trả về [attemptId, partSections, partName, isCorrect].
      */
