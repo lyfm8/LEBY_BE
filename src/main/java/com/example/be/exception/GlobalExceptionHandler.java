@@ -9,6 +9,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -235,6 +236,26 @@ public class GlobalExceptionHandler {
                 request.getRequestURI()
         );
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
+    }
+
+    /**
+     * Xử lý lỗi phân quyền (@PreAuthorize / AccessDeniedException) để trả HTTP 403 chuẩn xác
+     * thay vì rơi xuống fallback Exception 500.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(
+            AccessDeniedException ex,
+            HttpServletRequest request) {
+
+        log.warn("[403] {} - Access denied: {}", request.getRequestURI(), ex.getMessage());
+
+        ErrorResponse body = errorResponseMapper.toErrorResponse(
+                HttpStatus.FORBIDDEN,
+                ErrorCode.FORBIDDEN.getCode(),
+                "Bạn không có quyền thực hiện thao tác này",
+                request.getRequestURI()
+        );
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
     }
 
     // -----------------------------------------------------------------------

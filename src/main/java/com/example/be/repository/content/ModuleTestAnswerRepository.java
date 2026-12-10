@@ -27,6 +27,14 @@ public interface ModuleTestAnswerRepository extends JpaRepository<ModuleTestAnsw
     boolean existsByModuleTestQuestionIdIn(Collection<Long> moduleTestQuestionIds);
 
     /**
+     * Kiểm tra xem có câu hỏi nào trong tập hợp đã xuất hiện trong lịch sử trả lời bài thi vượt ải mô-đun không.
+     *
+     * @param questionIds Tập hợp ID câu hỏi cần kiểm tra
+     * @return true nếu tồn tại ít nhất 1 câu trả lời tham chiếu
+     */
+    boolean existsByQuestionIdIn(Collection<Long> questionIds);
+
+    /**
      * Trả về tập hợp các moduleTestQuestionId đã từng xuất hiện trong lịch sử làm bài của học viên.
      *
      * @param moduleTestQuestionIds Tập hợp ID của bảng module_test_questions cần kiểm tra

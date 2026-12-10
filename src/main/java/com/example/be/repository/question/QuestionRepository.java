@@ -143,4 +143,12 @@ public interface QuestionRepository extends JpaRepository<Question, Long>, JpaSp
            "WHERE qa.ability.id IN :abilityIds " +
            "AND (q.parent IS NOT NULL OR NOT EXISTS (SELECT 1 FROM Question child WHERE child.parent = q))")
     List<Question> findPlayableQuestionsByAbilityIds(@Param("abilityIds") Collection<Long> abilityIds);
+
+    /**
+     * Trả về các ID câu hỏi đóng vai trò ngữ cảnh cha (có ít nhất 1 câu hỏi con trực thuộc).
+     * Dùng để chặn gắn nhầm ngữ cảnh cha rỗng đáp án vào đề thi.
+     */
+    @Query("SELECT DISTINCT q.id FROM Question q " +
+           "WHERE q.id IN :ids AND EXISTS (SELECT 1 FROM Question child WHERE child.parent = q)")
+    List<Long> findParentIdsHavingChildren(@Param("ids") Collection<Long> ids);
 }

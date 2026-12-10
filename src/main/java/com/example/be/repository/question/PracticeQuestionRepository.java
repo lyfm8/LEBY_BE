@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -56,6 +57,14 @@ public interface PracticeQuestionRepository extends JpaRepository<PracticeQuesti
      * @return true nếu đã tồn tại liên kết, false nếu chưa
      */
     boolean existsByLessonIdAndQuestionId(Long lessonId, Long questionId);
+
+    /**
+     * Kiểm tra xem có câu hỏi nào trong tập hợp đang được gắn vào bài thực hành của bài học không.
+     *
+     * @param questionIds Tập hợp ID câu hỏi cần kiểm tra
+     * @return true nếu tồn tại ít nhất 1 liên kết
+     */
+    boolean existsByQuestionIdIn(Collection<Long> questionIds);
 
     /**
      * Tìm số thứ tự orderNo lớn nhất hiện tại của các câu hỏi trong một bài học.
