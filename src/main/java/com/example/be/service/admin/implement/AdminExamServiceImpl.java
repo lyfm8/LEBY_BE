@@ -129,8 +129,8 @@ public class AdminExamServiceImpl implements AdminExamService {
         boolean isDraft = Boolean.TRUE.equals(request.getIsDraft());
         EExamStatus initialStatus = isDraft ? EExamStatus.DRAFT : EExamStatus.ARCHIVE;
 
-        // Bước 2: Kiểm tra tính hợp lệ của danh sách câu hỏi nếu đề được lưu hoàn tất (không phải nháp)
-        List<Long> questionIds = request.getQuestionIds() != null ? request.getQuestionIds() : Collections.emptyList();
+        // Bước 2: Khử trùng danh sách câu hỏi (giữ nguyên thứ tự) và kiểm tra tính hợp lệ nếu đề lưu hoàn tất
+        List<Long> questionIds = deduplicateQuestionIds(request.getQuestionIds());
         if (!isDraft) {
             validateExamQuestionsForSave(request.getTestType(), questionIds);
         }
@@ -158,7 +158,7 @@ public class AdminExamServiceImpl implements AdminExamService {
 
         // Bước 2: So sánh danh sách câu hỏi theo đúng thứ tự orderNo để phát hiện thay đổi chính xác
         boolean hasAttempts = diagnosticAttemptRepository.existsByDiagnosticTestId(id);
-        List<Long> newQuestionIds = request.getQuestionIds() != null ? request.getQuestionIds() : Collections.emptyList();
+        List<Long> newQuestionIds = deduplicateQuestionIds(request.getQuestionIds());
         List<Long> currentQuestionIds = exam.getTestQuestions().stream()
                 .sorted(Comparator.comparing(DiagnosticTestQuestion::getOrderNo, Comparator.nullsLast(Integer::compareTo)))
                 .map(tq -> tq.getQuestion().getId())
@@ -622,15 +622,35 @@ public class AdminExamServiceImpl implements AdminExamService {
     }
 
     /**
+     * Khử trùng lặp danh sách ID câu hỏi đầu vào (giữ nguyên thứ tự) để tránh vi phạm uk_diagnostic_test_question.
+     */
+    private List<Long> deduplicateQuestionIds(List<Long> rawIds) {
+        if (rawIds == null || rawIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Set<Long> unique = new LinkedHashSet<>();
+        for (Long qId : rawIds) {
+            if (qId != null) {
+                unique.add(qId);
+            }
+        }
+        return new ArrayList<>(unique);
+    }
+
+    /**
      * Gắn danh sách ID câu hỏi vào đề thi kèm thứ tự orderNo.
      */
     private void attachQuestionsToExam(DiagnosticTest exam, List<Long> questionIds) {
-        List<Question> questions = questionRepository.findAllById(questionIds);
+        List<Long> uniqueQuestionIds = deduplicateQuestionIds(questionIds);
+        if (uniqueQuestionIds.isEmpty()) {
+            return;
+        }
+        List<Question> questions = questionRepository.findAllById(uniqueQuestionIds);
         Map<Long, Question> questionMap = questions.stream()
                 .collect(Collectors.toMap(Question::getId, q -> q));
 
         int order = 1;
-        for (Long qId : questionIds) {
+        for (Long qId : uniqueQuestionIds) {
             Question q = questionMap.get(qId);
             if (q != null) {
                 DiagnosticTestQuestion dtq = new DiagnosticTestQuestion();

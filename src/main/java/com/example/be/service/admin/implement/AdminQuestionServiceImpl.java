@@ -49,6 +49,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -62,6 +64,8 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
 
     private static final int MIN_GROUP_ITEMS = 2;
     private static final int MAX_GROUP_ITEMS = 5;
+    private static final Pattern QUESTION_CODE_PATTERN =
+            Pattern.compile("^(?:[QG]-(?:P[1-7]-)?)?(\\d+)$", Pattern.CASE_INSENSITIVE);
 
     private final QuestionRepository questionRepository;
     private final PartRepository partRepository;
@@ -93,8 +97,15 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
             predicates.add(cb.isNull(root.get("parent")));
 
             if (keyword != null && !keyword.isBlank()) {
-                String pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.like(cb.lower(root.get("name")), pattern));
+                String trimmedKeyword = keyword.trim();
+                String pattern = "%" + trimmedKeyword.toLowerCase(Locale.ROOT) + "%";
+                Predicate namePredicate = cb.like(cb.lower(root.get("name")), pattern);
+                Long parsedQuestionId = extractQuestionIdFromKeyword(trimmedKeyword);
+                if (parsedQuestionId != null) {
+                    predicates.add(cb.or(cb.equal(root.get("id"), parsedQuestionId), namePredicate));
+                } else {
+                    predicates.add(namePredicate);
+                }
             }
 
             if (section != null) {
@@ -452,6 +463,22 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
     // Private Validation Helpers
     // -------------------------------------------------------------------------
 
+    /**
+     * Bóc tách ID câu hỏi khi từ khóa là mã hiển thị (ví dụ: 7770, Q-7770, G-11653, Q-P5-7770).
+     */
+    private Long extractQuestionIdFromKeyword(String trimmedKeyword) {
+        Matcher matcher = QUESTION_CODE_PATTERN.matcher(trimmedKeyword);
+        if (!matcher.matches()) {
+            return null;
+        }
+        try {
+            long parsed = Long.parseLong(matcher.group(1));
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
     private void validateOptionsAndCorrectKey(List<QuestionOptionRequest> options, String correctKey) {
         if (options == null || options.size() < 3 || options.size() > 4) {
             throw new BaseException(ErrorCode.QUESTION_INVALID, "Vui lòng nhập đầy đủ các phương án trả lời (3 hoặc 4 phương án)");
@@ -499,12 +526,26 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
             throw new BaseException(ErrorCode.QUESTION_INVALID, "Cần gán ít nhất một kỹ năng (Ability) cho câu hỏi");
         }
 
-        List<Ability> abilities = abilityRepository.findAllById(abilityIds);
-        if (abilities.size() != abilityIds.size()) {
+        List<Long> distinctAbilityIds = abilityIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctAbilityIds.isEmpty()) {
+            throw new BaseException(ErrorCode.QUESTION_INVALID, "Cần gán ít nhất một kỹ năng (Ability) cho câu hỏi");
+        }
+
+        List<Ability> fetchedAbilities = abilityRepository.findAllById(distinctAbilityIds);
+        if (fetchedAbilities.size() != distinctAbilityIds.size()) {
             throw new BaseException(ErrorCode.RESOURCE_NOT_FOUND, "Một hoặc nhiều kỹ năng (Ability) không tồn tại trong hệ thống");
         }
 
-        for (Ability ability : abilities) {
+        Map<Long, Ability> abilityById = fetchedAbilities.stream()
+                .collect(Collectors.toMap(Ability::getId, ability -> ability));
+        List<Ability> orderedAbilities = distinctAbilityIds.stream()
+                .map(abilityById::get)
+                .toList();
+
+        for (Ability ability : orderedAbilities) {
             if (ability.getPart() == null || !ability.getPart().getId().equals(part.getId())) {
                 throw new BaseException(
                         ErrorCode.QUESTION_INVALID,
@@ -512,7 +553,7 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
                 );
             }
         }
-        return abilities;
+        return orderedAbilities;
     }
 
     private List<Media> validateAndGetMedias(
@@ -538,10 +579,16 @@ public class AdminQuestionServiceImpl implements AdminQuestionService {
                 .distinct()
                 .toList();
 
-        List<Media> medias = mediaRepository.findAllById(mediaIds);
-        if (medias.size() != mediaIds.size()) {
+        List<Media> fetchedMedias = mediaRepository.findAllById(mediaIds);
+        if (fetchedMedias.size() != mediaIds.size()) {
             throw new BaseException(ErrorCode.MEDIA_NOT_FOUND, "Một hoặc nhiều tệp media không tồn tại trong hệ thống");
         }
+
+        Map<Long, Media> mediaById = fetchedMedias.stream()
+                .collect(Collectors.toMap(Media::getId, media -> media));
+        List<Media> medias = mediaIds.stream()
+                .map(mediaById::get)
+                .toList();
 
         long audioCount = 0;
         long videoCount = 0;

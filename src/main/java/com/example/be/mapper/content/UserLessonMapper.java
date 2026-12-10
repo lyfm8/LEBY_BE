@@ -7,7 +7,7 @@ import com.example.be.dto.response.content.UserLessonReviewQuestionResponse;
 import com.example.be.dto.response.content.UserLessonReviewQuestionResponse.ReviewExplanationItem;
 import com.example.be.dto.response.content.UserLessonReviewQuestionResponse.ReviewOptionItem;
 import com.example.be.dto.response.content.UserLessonReviewQuestionResponse.ReviewVocabularyItem;
-import com.example.be.dto.response.exam.ExamOptionResponse;
+import com.example.be.dto.response.question.ExamOptionResponse;
 import com.example.be.dto.response.question.QuestionExplanationResponse;
 import com.example.be.entity.ability.Ability;
 import com.example.be.entity.content.Lesson;

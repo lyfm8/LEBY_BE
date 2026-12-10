@@ -60,7 +60,7 @@ public class AdminAbilityEvaluationRuleServiceImpl implements AdminAbilityEvalua
 
         // Kiểm tra điều kiện nghiệp vụ: weakMax <= stableMin
         if (request.getWeakMax() > request.getStableMin()) {
-            throw new BaseException(ErrorCode.BAD_REQUEST, "Ngưỡng yếu không được vượt quá ngưỡng vững vàng.");
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Ngưỡng Yếu không được vượt quá ngưỡng Tốt.");
         }
 
         if (ruleRepo.existsByAbilityId(request.getAbilityId())) {
@@ -81,7 +81,7 @@ public class AdminAbilityEvaluationRuleServiceImpl implements AdminAbilityEvalua
         log.info("Cập nhật quy tắc đánh giá ID: {}", id);
 
         if (request.getWeakMax() > request.getStableMin()) {
-            throw new BaseException(ErrorCode.BAD_REQUEST, "Ngưỡng yếu không được vượt quá ngưỡng vững vàng.");
+            throw new BaseException(ErrorCode.BAD_REQUEST, "Ngưỡng Yếu không được vượt quá ngưỡng Tốt.");
         }
 
         AbilityEvaluationRule rule = ruleRepo.findById(id)

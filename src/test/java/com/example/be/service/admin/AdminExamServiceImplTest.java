@@ -1,6 +1,7 @@
 package com.example.be.service.admin;
 
 import com.example.be.dto.request.diagnostic.AutoSelectQuestionsRequest;
+import com.example.be.dto.request.diagnostic.CreateExamRequest;
 import com.example.be.dto.request.diagnostic.UpdateExamRequest;
 import com.example.be.dto.response.diagnostic.AutoSelectQuestionsResponse;
 import com.example.be.dto.response.diagnostic.ExamDetailResponse;
@@ -415,6 +416,35 @@ class AdminExamServiceImplTest {
         assertThat(newExam.getExamStatus()).isEqualTo(EExamStatus.ACTIVE);
         verify(diagnosticTestRepository).save(oldActive);
         verify(diagnosticTestRepository).save(newExam);
+    }
+
+    @Test
+    void createExam_duplicateQuestionIds_deduplicatesPreservingOrder() {
+        Part part1 = createPart(1L, "Part 1", ESection.LISTENING);
+        Question q1 = createSimpleQuestion(101L, "Q1", part1);
+        Question q2 = createSimpleQuestion(102L, "Q2", part1);
+
+        when(questionRepository.findAllById(List.of(101L, 102L))).thenReturn(List.of(q1, q2));
+        when(diagnosticTestRepository.save(any(DiagnosticTest.class))).thenAnswer(inv -> {
+            DiagnosticTest saved = inv.getArgument(0);
+            saved.setId(55L);
+            return saved;
+        });
+        when(questionAbilityRepository.findWithAbilityByQuestionIdIn(anyList())).thenReturn(List.of());
+
+        CreateExamRequest request = CreateExamRequest.builder()
+                .title("Đề nháp trùng ID")
+                .testType(ETestType.DIAGNOSTIC)
+                .durationMinutes(45)
+                .questionIds(List.of(101L, 102L, 101L))
+                .isDraft(true)
+                .build();
+
+        ExamDetailResponse response = adminExamService.createExam(request, "Admin");
+
+        assertThat(response.getQuestions()).hasSize(2);
+        assertThat(response.getQuestions().stream().map(ExamQuestionItemResponse::getQuestionId).toList())
+                .containsExactly(101L, 102L);
     }
 
     private Question createSimpleQuestion(Long id, String name, Part part) {

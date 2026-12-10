@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -147,9 +148,16 @@ public class AdminModuleTargetThresholdServiceImpl implements AdminModuleTargetT
     @Transactional
     public List<ModuleTargetThresholdResponse> batchUpsert(BatchUpdateModuleThresholdRequest request) {
         log.info("Thực hiện batch upsert cho {} mục ngưỡng điểm đỗ Module", request.getItems().size());
+        // Gộp các mục trùng cặp (moduleId, targetProfileId) theo giá trị sau cùng để tránh trùng uk_module_target_threshold
+        Map<String, ModuleThresholdItemDto> deduplicatedByKey = new LinkedHashMap<>();
+        for (ModuleThresholdItemDto item : request.getItems()) {
+            String key = item.getModuleId() + ":" + item.getTargetProfileId();
+            deduplicatedByKey.put(key, item);
+        }
+
         List<ModuleTargetThresholdResponse> results = new ArrayList<>();
 
-        for (ModuleThresholdItemDto item : request.getItems()) {
+        for (ModuleThresholdItemDto item : deduplicatedByKey.values()) {
             if (item.getPassScore() == null) {
                 // QUY TẮC NGHIỆP VỤ: Nếu Admin xóa trắng ô điểm (passScore = null), hệ thống tự động xóa bản ghi ghi đè
                 // để ô đó quay trở về kế thừa điểm mặc định của Module

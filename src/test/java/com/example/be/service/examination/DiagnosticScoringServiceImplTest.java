@@ -853,6 +853,66 @@ class DiagnosticScoringServiceImplTest {
         assertThat(attempt.getAnswers()).containsExactlyInAnyOrder(draftQ1, draftQ2);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void submitDiagnostic_retakeSyncsExistingUserAbilitiesInPlaceAndFlushesObsoleteBeforeSave() {
+        Question q2 = createQuestion(2L, part1, ability1, "{\"selected\":\"B\"}");
+
+        Part oldPart2 = new Part();
+        oldPart2.setId(2L);
+        oldPart2.setName("Part 2: Question-Response");
+
+        Ability oldAbility2 = new Ability();
+        oldAbility2.setId(20L);
+        oldAbility2.setName("Wh-Questions");
+        oldAbility2.setPart(oldPart2);
+
+        UserAbility matchingExisting = new UserAbility();
+        matchingExisting.setId(901L);
+        matchingExisting.setUser(attempt.getUser());
+        matchingExisting.setPart(part1);
+        matchingExisting.setAbility(ability1);
+        matchingExisting.setStatus(EAbilityStatus.WEAK);
+        matchingExisting.setAccuracyRate(10.0f);
+        matchingExisting.setEvidenceCount(1);
+
+        UserAbility obsoleteExisting = new UserAbility();
+        obsoleteExisting.setId(902L);
+        obsoleteExisting.setUser(attempt.getUser());
+        obsoleteExisting.setPart(oldPart2);
+        obsoleteExisting.setAbility(oldAbility2);
+        obsoleteExisting.setStatus(EAbilityStatus.WEAK);
+
+        when(diagnosticAttemptRepo.findById(200L)).thenReturn(Optional.of(attempt));
+        when(questionRepo.findAllWithAbilitiesByIdIn(anyList())).thenReturn(List.of(question, q2));
+        when(targetPartThresholdRepo.findByTargetProfileId(anyLong()))
+                .thenReturn(List.of(buildThreshold(part1, 80.0f, 60.0f, 35.0f)));
+        when(abilityRuleRepo.findAllWithDetails()).thenReturn(Collections.emptyList());
+        when(userAbilityRepo.findByUserIdWithDetails(1L))
+                .thenReturn(List.of(matchingExisting, obsoleteExisting));
+        when(partRepo.getReferenceById(1L)).thenReturn(part1);
+        when(diagnosticAttemptRepo.save(any())).thenReturn(attempt);
+
+        SubmitDiagnosticRequest req = buildSubmitRequestWithItems(List.of(
+                buildAnswerItem(1L, "{\"selected\":\"A\"}"),
+                buildAnswerItem(2L, "{\"selected\":\"C\"}")
+        ));
+
+        service.submitDiagnostic(1L, req);
+
+        ArgumentCaptor<List<UserAbility>> deleteCaptor = ArgumentCaptor.forClass(List.class);
+        verify(userAbilityRepo).deleteAll(deleteCaptor.capture());
+        assertThat(deleteCaptor.getValue()).containsExactly(obsoleteExisting);
+        verify(userAbilityRepo).flush();
+
+        ArgumentCaptor<List<UserAbility>> saveCaptor = ArgumentCaptor.forClass(List.class);
+        verify(userAbilityRepo).saveAll(saveCaptor.capture());
+        assertThat(saveCaptor.getValue()).hasSize(1);
+        assertThat(saveCaptor.getValue().get(0)).isSameAs(matchingExisting);
+        assertThat(matchingExisting.getAccuracyRate()).isEqualTo(50.0f);
+        assertThat(matchingExisting.getEvidenceCount()).isEqualTo(2);
+    }
+
     // =========================================================================
     // TEST getResultDetail & getLatestResultDetail (UC07)
     // =========================================================================

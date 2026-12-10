@@ -1,6 +1,6 @@
 package com.example.be.service.examination.service;
 
-import com.example.be.dto.response.exam.PracticeRoomResponse;
+import com.example.be.dto.response.content.PracticeRoomResponse;
 
 /**
  * Service cung cấp dữ liệu Phòng luyện tập tức thì (UC12) cho học viên.

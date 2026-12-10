@@ -2,6 +2,7 @@ package com.example.be.dto.response.question;
 
 import com.example.be.enums.ability.ESection;
 import com.example.be.enums.question.EQuestionType;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -22,7 +23,8 @@ public class QuestionDetailResponse {
     private Long id;
     private String name;
     private EQuestionType type;
-    private boolean isGroup;
+    @JsonProperty("isGroup")
+    private Boolean isGroup;
     private Long partId;
     private String partName;
     private ESection section;

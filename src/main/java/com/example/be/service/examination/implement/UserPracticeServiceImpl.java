@@ -1,6 +1,6 @@
 package com.example.be.service.examination.implement;
 
-import com.example.be.dto.response.exam.PracticeRoomResponse;
+import com.example.be.dto.response.content.PracticeRoomResponse;
 import com.example.be.entity.content.Lesson;
 import com.example.be.entity.question.PracticeQuestion;
 import com.example.be.entity.question.Question;
@@ -8,7 +8,7 @@ import com.example.be.enums.content.ELessonType;
 import com.example.be.enums.content.EModuleStatus;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
-import com.example.be.mapper.exam.PracticeRoomMapper;
+import com.example.be.mapper.content.PracticeRoomMapper;
 import com.example.be.repository.content.LessonRepository;
 import com.example.be.repository.question.PracticeQuestionRepository;
 import com.example.be.service.roadmap.util.LearningPathAccessResolver;
