@@ -3,6 +3,7 @@ package com.example.be.dto.response.question;
 import com.example.be.enums.ability.ESection;
 import com.example.be.enums.media.EMediaKind;
 import com.example.be.enums.question.EQuestionType;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -28,7 +29,8 @@ public class QuestionListItemResponse {
     private String partName;
     private ESection section;
     private Integer difficulty;
-    private boolean isGroup;
+    @JsonProperty("isGroup")
+    private Boolean isGroup;
     private int itemCount;
     private List<String> abilityNames;
     private List<EMediaKind> mediaKinds;

@@ -1,6 +1,6 @@
 package com.example.be.dto.response.content;
 
-import com.example.be.dto.response.exam.ExamOptionResponse;
+import com.example.be.dto.response.question.ExamOptionResponse;
 import com.example.be.enums.content.EMistakeSourceType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;

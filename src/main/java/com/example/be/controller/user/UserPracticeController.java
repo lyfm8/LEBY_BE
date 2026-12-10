@@ -1,7 +1,7 @@
 package com.example.be.controller.user;
 
 import com.example.be.common.ApiResponse;
-import com.example.be.dto.response.exam.PracticeRoomResponse;
+import com.example.be.dto.response.content.PracticeRoomResponse;
 import com.example.be.entity.user.User;
 import com.example.be.security.Roles;
 import com.example.be.service.examination.service.UserPracticeService;
