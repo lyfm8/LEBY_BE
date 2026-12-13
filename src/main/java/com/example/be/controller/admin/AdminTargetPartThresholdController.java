@@ -45,6 +45,7 @@ public class AdminTargetPartThresholdController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<TargetPartThresholdResponse> createThreshold(
             @Valid @RequestBody CreateTargetPartThresholdRequest request) {
@@ -52,6 +53,7 @@ public class AdminTargetPartThresholdController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<TargetPartThresholdResponse> updateThreshold(
             @PathVariable Long id,
             @Valid @RequestBody UpdateTargetPartThresholdRequest request) {
@@ -59,6 +61,7 @@ public class AdminTargetPartThresholdController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Void> deleteThreshold(@PathVariable Long id) {
         thresholdService.deleteThreshold(id);
         return new ApiResponse<>(true, "Xóa cấu hình ngưỡng điểm Part thành công");

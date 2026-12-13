@@ -45,6 +45,7 @@ public class AdminAbilityEvaluationRuleController {
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('ADMIN')")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<AbilityEvaluationRuleResponse> createRule(
             @Valid @RequestBody CreateAbilityEvaluationRuleRequest request) {
@@ -52,6 +53,7 @@ public class AdminAbilityEvaluationRuleController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<AbilityEvaluationRuleResponse> updateRule(
             @PathVariable Long id,
             @Valid @RequestBody UpdateAbilityEvaluationRuleRequest request) {
@@ -59,6 +61,7 @@ public class AdminAbilityEvaluationRuleController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Void> deleteRule(@PathVariable Long id) {
         ruleService.deleteRule(id);
         return new ApiResponse<>(true, "Xóa quy tắc đánh giá thành công");
