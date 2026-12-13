@@ -64,7 +64,10 @@ public class AdminUserController {
             @RequestParam(required = false) Boolean isActive,
             @RequestParam(required = false) Integer aimScore
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by("createdAt").descending().and(Sort.by("id").descending()));
         Page<UserResponse> result = userService.getAllUsers(keyword, role, isActive, aimScore, pageable);
 
         ApiResponse.Pagination pagination = ApiResponse.Pagination.builder()
