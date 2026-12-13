@@ -38,6 +38,7 @@ public class AdminModuleTargetThresholdController {
     }
 
     @PostMapping("/batch")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<List<ModuleTargetThresholdResponse>> batchUpdate(
             @Valid @RequestBody BatchUpdateModuleThresholdRequest request) {
         return new ApiResponse<>(true, "Cập nhật hàng loạt ngưỡng điểm đỗ thành công",
@@ -45,6 +46,7 @@ public class AdminModuleTargetThresholdController {
     }
 
     @PutMapping("/single")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<ModuleTargetThresholdResponse> updateSingle(
             @RequestParam Long moduleId,
             @RequestParam Long targetProfileId,
@@ -54,6 +56,7 @@ public class AdminModuleTargetThresholdController {
     }
 
     @DeleteMapping("/reset")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Void> resetToDefault(
             @RequestParam Long moduleId,
             @RequestParam Long targetProfileId) {
