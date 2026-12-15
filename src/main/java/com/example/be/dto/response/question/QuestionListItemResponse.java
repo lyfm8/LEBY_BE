@@ -34,6 +34,7 @@ public class QuestionListItemResponse {
     private int itemCount;
     private List<String> abilityNames;
     private List<EMediaKind> mediaKinds;
+    private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }
 

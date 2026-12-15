@@ -1,6 +1,7 @@
 package com.example.be.controller.admin;
 
 import com.example.be.common.ApiResponse;
+import com.example.be.dto.request.user.CreateAdminUserRequest;
 import com.example.be.dto.request.user.UpdateUserRoleRequest;
 import com.example.be.dto.response.user.AdminUserDetailResponse;
 import com.example.be.dto.response.user.UserActiveExamStatusResponse;
@@ -14,6 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -82,6 +84,25 @@ public class AdminUserController {
                 .data(result.getContent())
                 .pagination(pagination)
                 .build());
+    }
+
+    /**
+     * Tạo mới trực tiếp tài khoản STUDENT hoặc TEACHER ở trạng thái kích hoạt sẵn (không cần OTP).
+     *
+     * @param request Thông tin tài khoản mới đã được kiểm tra hợp lệ qua {@link Valid}
+     * @return ApiResponse chứa thông tin tài khoản vừa khởi tạo với mã HTTP 201 Created
+     */
+    @PostMapping
+    public ResponseEntity<ApiResponse<UserResponse>> createUser(
+            @Valid @RequestBody CreateAdminUserRequest request
+    ) {
+        UserResponse created = userService.createUser(request);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.<UserResponse>builder()
+                        .success(true)
+                        .message("Tạo tài khoản mới thành công")
+                        .data(created)
+                        .build());
     }
 
     /**
