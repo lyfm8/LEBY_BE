@@ -1,5 +1,6 @@
 package com.example.be.service.admin.service;
 
+import com.example.be.dto.request.user.CreateAdminUserRequest;
 import com.example.be.dto.request.user.UpdateUserRoleRequest;
 import com.example.be.dto.response.user.AdminUserDetailResponse;
 import com.example.be.dto.response.user.UserActiveExamStatusResponse;
@@ -16,6 +17,14 @@ public interface AdminUserService {
      * Lấy danh sách tài khoản người dùng có phân trang và lọc theo từ khóa, vai trò, trạng thái và mốc AIM.
      */
     Page<UserResponse> getAllUsers(String keyword, String role, Boolean isActive, Integer aimScore, Pageable pageable);
+
+    /**
+     * Tạo mới trực tiếp tài khoản STUDENT hoặc TEACHER ở trạng thái kích hoạt sẵn (không cần OTP).
+     *
+     * @param request Thông tin tài khoản mới đã được validate
+     * @return Thông tin tài khoản vừa tạo
+     */
+    UserResponse createUser(CreateAdminUserRequest request);
 
     /**
      * Xem chi tiết thông tin tài khoản và toàn bộ lịch sử chẩn đoán, lộ trình học, thi vượt ải, thi thử của học viên.

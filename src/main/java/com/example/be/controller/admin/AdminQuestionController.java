@@ -82,7 +82,13 @@ public class AdminQuestionController {
             @RequestParam(required = false) Integer difficulty,
             @RequestParam(required = false, defaultValue = "ALL") String structureType
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("updatedAt").descending());
+        // Mặc định sắp xếp câu hỏi mới tạo lên đầu (createdAt DESC, tie-break theo id DESC)
+        // giúp giảng viên tìm thấy ngay câu vừa soạn khi gắn vào bài học và bài thi
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))
+        );
         Page<QuestionListItemResponse> result = questionService.getQuestions(
                 keyword,
                 section,

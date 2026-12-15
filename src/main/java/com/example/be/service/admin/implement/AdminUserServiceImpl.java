@@ -1,5 +1,6 @@
 package com.example.be.service.admin.implement;
 
+import com.example.be.dto.request.user.CreateAdminUserRequest;
 import com.example.be.dto.request.user.UpdateUserRoleRequest;
 import com.example.be.dto.response.user.AdminUserDetailResponse;
 import com.example.be.dto.response.user.AdminUserDiagnosticHistoryItem;
@@ -21,6 +22,7 @@ import com.example.be.enums.ability.ESection;
 import com.example.be.enums.content.ELearningPathStatus;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.ETestType;
+import com.example.be.enums.user.ELearnerType;
 import com.example.be.enums.user.ERole;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
@@ -56,6 +58,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -120,6 +123,54 @@ public class AdminUserServiceImpl implements AdminUserService {
                 pageable
         );
         return users.map(userMapper::toResponse);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public UserResponse createUser(CreateAdminUserRequest request) {
+        // Bước 1: Chặn leo thang quyền — Admin chỉ được tạo mới tài khoản vai trò STUDENT hoặc TEACHER
+        ERole requestedRole = request.getRole();
+        if (requestedRole != ERole.STUDENT && requestedRole != ERole.TEACHER) {
+            throw new BaseException(
+                    ErrorCode.BAD_REQUEST,
+                    "Chỉ hỗ trợ tạo tài khoản với vai trò Học viên (STUDENT) hoặc Giáo viên (TEACHER)"
+            );
+        }
+
+        // Bước 2: Chuẩn hóa email về chữ thường và kiểm tra trùng lặp không phân biệt hoa thường
+        String normalizedEmail = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
+            throw new BaseException(
+                    ErrorCode.EMAIL_ALREADY_EXISTS,
+                    "Địa chỉ email này đã được đăng ký trong hệ thống"
+            );
+        }
+
+        // Bước 3: Xác định đối tượng học tập mặc định nếu Admin không chọn tường minh
+        ELearnerType resolvedLearnerType = request.getLearnerType() != null
+                ? request.getLearnerType()
+                : (requestedRole == ERole.TEACHER ? ELearnerType.WORKING : ELearnerType.UNIVERSITY_STUDENT);
+
+        // Bước 4: Khởi tạo User kích hoạt sẵn (bỏ qua bước OTP), mã hóa mật khẩu bằng BCrypt và lưu DB
+        User newUser = new User();
+        newUser.setFullName(request.getFullName().trim());
+        newUser.setEmail(normalizedEmail);
+        newUser.setPassword(passwordEncoder.encode(request.getPassword()));
+        newUser.setRole(requestedRole);
+        newUser.setDob(request.getDob());
+        newUser.setLearnerType(resolvedLearnerType);
+        newUser.setIsActive(true);
+        newUser.setTokenVersion(0);
+        newUser.setTargetProfile(null);
+
+        User savedUser = userRepository.save(newUser);
+        log.info("[ADMIN USER] Created user directly: userId={}, email={}, role={}",
+                savedUser.getId(), savedUser.getEmail(), savedUser.getRole());
+
+        return userMapper.toResponse(savedUser);
     }
 
     /**

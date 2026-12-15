@@ -69,6 +69,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
 
+    boolean existsByEmailIgnoreCase(String email);
+
 
     /**
      * Tăng tokenVersion thêm 1 trực tiếp trong DB mà không cần load entity lên.

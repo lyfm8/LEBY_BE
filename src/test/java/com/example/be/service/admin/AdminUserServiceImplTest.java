@@ -1,5 +1,6 @@
 package com.example.be.service.admin;
 
+import com.example.be.dto.request.user.CreateAdminUserRequest;
 import com.example.be.dto.request.user.UpdateUserRoleRequest;
 import com.example.be.dto.response.user.AdminUserDetailResponse;
 import com.example.be.dto.response.user.UserResponse;
@@ -21,6 +22,7 @@ import com.example.be.enums.content.ELessonStatus;
 import com.example.be.enums.diagnostic.EAttemptStatus;
 import com.example.be.enums.diagnostic.ETestResult;
 import com.example.be.enums.diagnostic.ETestType;
+import com.example.be.enums.user.ELearnerType;
 import com.example.be.enums.user.ERole;
 import com.example.be.exception.BaseException;
 import com.example.be.exception.ErrorCode;
@@ -54,6 +56,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -413,6 +416,103 @@ class AdminUserServiceImplTest {
         assertThat(bytes).isNotEmpty();
         assertThat(bytes[0]).isEqualTo((byte) 'P');
         assertThat(bytes[1]).isEqualTo((byte) 'K');
+    }
+
+    @Test
+    void createUser_teacherRole_shouldCreateActiveTeacherWithDefaultWorkingType() {
+        CreateAdminUserRequest request = new CreateAdminUserRequest();
+        request.setFullName("  Nguyễn Thu Hà  ");
+        request.setEmail("  Teacher.New@Gmail.com ");
+        request.setPassword("Demo@1234");
+        request.setRole(ERole.TEACHER);
+        request.setDob(LocalDate.of(1992, 5, 10));
+
+        when(userRepository.existsByEmailIgnoreCase("teacher.new@gmail.com")).thenReturn(false);
+        when(passwordEncoder.encode("Demo@1234")).thenReturn("$2a$10$encodedHash");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User saved = inv.getArgument(0);
+            saved.setId(99L);
+            saved.setCreatedAt(LocalDateTime.now());
+            return saved;
+        });
+
+        UserResponse response = userService.createUser(request);
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+        User persisted = captor.getValue();
+
+        assertThat(persisted.getFullName()).isEqualTo("Nguyễn Thu Hà");
+        assertThat(persisted.getEmail()).isEqualTo("teacher.new@gmail.com");
+        assertThat(persisted.getPassword()).isEqualTo("$2a$10$encodedHash");
+        assertThat(persisted.getRole()).isEqualTo(ERole.TEACHER);
+        assertThat(persisted.getLearnerType()).isEqualTo(ELearnerType.WORKING);
+        assertThat(persisted.getIsActive()).isTrue();
+        assertThat(persisted.getTokenVersion()).isEqualTo(0);
+        assertThat(persisted.getTargetProfile()).isNull();
+
+        assertThat(response.getId()).isEqualTo(99L);
+        assertThat(response.getRole()).isEqualTo("TEACHER");
+        assertThat(response.getIsActive()).isTrue();
+    }
+
+    @Test
+    void createUser_studentRole_shouldDefaultToUniversityStudentAndKeepTargetNull() {
+        CreateAdminUserRequest request = new CreateAdminUserRequest();
+        request.setFullName("Trần Minh Khang");
+        request.setEmail("khang.student@gmail.com");
+        request.setPassword("Student@123");
+        request.setRole(ERole.STUDENT);
+
+        when(userRepository.existsByEmailIgnoreCase("khang.student@gmail.com")).thenReturn(false);
+        when(passwordEncoder.encode("Student@123")).thenReturn("$2a$10$encodedStudent");
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User saved = inv.getArgument(0);
+            saved.setId(100L);
+            saved.setCreatedAt(LocalDateTime.now());
+            return saved;
+        });
+
+        UserResponse response = userService.createUser(request);
+
+        assertThat(response.getRole()).isEqualTo("STUDENT");
+        assertThat(response.getLearnerType()).isEqualTo(ELearnerType.UNIVERSITY_STUDENT);
+        assertThat(response.getTargetProfileId()).isNull();
+        assertThat(response.getIsActive()).isTrue();
+    }
+
+    @Test
+    void createUser_adminRole_shouldThrowBadRequest() {
+        CreateAdminUserRequest request = new CreateAdminUserRequest();
+        request.setFullName("Super Admin");
+        request.setEmail("new.admin@gmail.com");
+        request.setPassword("Admin@1234");
+        request.setRole(ERole.ADMIN);
+
+        assertThatThrownBy(() -> userService.createUser(request))
+                .isInstanceOf(BaseException.class)
+                .extracting(ex -> ((BaseException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST);
+
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void createUser_duplicateEmail_shouldThrowEmailAlreadyExists() {
+        CreateAdminUserRequest request = new CreateAdminUserRequest();
+        request.setFullName("Duplicate User");
+        request.setEmail("existing@gmail.com");
+        request.setPassword("Demo@1234");
+        request.setRole(ERole.TEACHER);
+
+        when(userRepository.existsByEmailIgnoreCase("existing@gmail.com")).thenReturn(true);
+
+        assertThatThrownBy(() -> userService.createUser(request))
+                .isInstanceOf(BaseException.class)
+                .extracting(ex -> ((BaseException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.EMAIL_ALREADY_EXISTS);
+
+        verify(userRepository, never()).save(any(User.class));
     }
 
     private User buildUser(Long id, String email, String fullName, ERole role, boolean isActive) {

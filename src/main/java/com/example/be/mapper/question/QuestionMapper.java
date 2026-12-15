@@ -213,6 +213,7 @@ public class QuestionMapper {
                 .itemCount(subQuestionCount)
                 .abilityNames(abilityNames)
                 .mediaKinds(mediaKinds)
+                .createdAt(question.getCreatedAt())
                 .updatedAt(question.getUpdatedAt())
                 .build();
     }
